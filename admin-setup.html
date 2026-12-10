@@ -23,11 +23,11 @@ button:disabled{opacity:.6;cursor:wait}.note{font-size:13px;background:#fff8e7;p
 <p class="note">কোনো Secret বা পাসওয়ার্ড GitHub-এ সংরক্ষণ করা হয় না। এই পেজে এগুলো ব্রাউজারের storage-এও রাখা হয় না। নিরাপদ ব্যক্তিগত ডিভাইস ব্যবহার করুন।</p>
 <form id="setup" autocomplete="off">
 <label for="name">Admin-এর নাম</label>
-<input id="name" name="name" value="Md A Malek Hossain" required minlength="2" maxlength="80">
+<input id="name" name="name" placeholder="Admin-এর নাম" required minlength="2" maxlength="80">
 <label for="mobile">মোবাইল</label>
-<input id="mobile" name="mobile" value="01723054631" inputmode="numeric" required pattern="01[3-9][0-9]{8}">
+<input id="mobile" name="mobile" inputmode="numeric" placeholder="01XXXXXXXXX" required pattern="01[3-9][0-9]{8}">
 <label for="email">ইমেইল</label>
-<input id="email" name="email" type="email" value="mahimultranet@gmail.com" required maxlength="254">
+<input id="email" name="email" type="email" placeholder="name@example.com" required maxlength="254">
 <label for="secret">ADMIN_SETUP_SECRET</label>
 <input id="secret" name="secret" type="password" required minlength="16" autocomplete="off">
 <label for="password">নতুন Admin পাসওয়ার্ড (কমপক্ষে ১২ অক্ষর)</label>
