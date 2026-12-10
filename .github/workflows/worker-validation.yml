@@ -9,7 +9,9 @@ on:
       - ".github/workflows/worker-validation.yml"
   push:
     branches:
-      - "feature/routeros-outbound-agent"
+      - "feature/**"
+      - "fix/**"
+      - "bugfix/**"
     paths:
       - "worker/**"
       - "portal-app.html"
