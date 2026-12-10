@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Mahim UltraNet — Admin Setup</title>
+<style>
+:root{color-scheme:light;font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;background:#f4f7fb;color:#172033}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:22px}
+main{width:min(100%,480px);background:#fff;border:1px solid #e1e7f0;border-radius:18px;padding:26px;box-shadow:0 12px 36px #1b2b4512}
+h1{font-size:23px;margin:0 0 8px}p{color:#526078;line-height:1.55}
+label{display:block;font-weight:650;margin:16px 0 6px}input{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}
+button{margin-top:20px;width:100%;padding:13px;border:0;border-radius:9px;background:#1457c5;color:white;font:inherit;font-weight:700;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}.note{font-size:13px;background:#fff8e7;padding:12px;border-radius:9px;color:#76510b}
+#status{white-space:pre-wrap;margin-top:16px;font-weight:600} .ok{color:#087443}.err{color:#b42318}
+</style>
+</head>
+<body>
+<main>
+<h1>প্রথম Admin অ্যাকাউন্ট তৈরি</h1>
+<p>এটি একবারই ব্যবহার করা যাবে। Secret ও পাসওয়ার্ড শুধু এই ব্রাউজার থেকে HTTPS-এর মাধ্যমে Worker-এ পাঠানো হবে।</p>
+<p class="note">কোনো Secret বা পাসওয়ার্ড GitHub-এ সংরক্ষণ করা হয় না। এই পেজে এগুলো ব্রাউজারের storage-এও রাখা হয় না। নিরাপদ ব্যক্তিগত ডিভাইস ব্যবহার করুন।</p>
+<form id="setup" autocomplete="off">
+<label for="name">Admin-এর নাম</label>
+<input id="name" name="name" placeholder="Admin-এর নাম" required minlength="2" maxlength="80">
+<label for="mobile">মোবাইল</label>
+<input id="mobile" name="mobile" inputmode="numeric" placeholder="01XXXXXXXXX" required pattern="01[3-9][0-9]{8}">
+<label for="email">ইমেইল</label>
+<input id="email" name="email" type="email" placeholder="name@example.com" required maxlength="254">
+<label for="secret">ADMIN_SETUP_SECRET</label>
+<input id="secret" name="secret" type="password" required minlength="16" autocomplete="off">
+<label for="password">নতুন Admin পাসওয়ার্ড (কমপক্ষে ১২ অক্ষর)</label>
+<input id="password" name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password">
+<label for="confirm">পাসওয়ার্ড আবার লিখুন</label>
+<input id="confirm" name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password">
+<button id="submit" type="submit">Admin অ্যাকাউন্ট তৈরি করুন</button>
+</form>
+<div id="status" role="status" aria-live="polite"></div>
+</main>
+<script>
+(() => {
+  "use strict";
+  const API = "https://mahim-ultranet-api-v2-staging.mahimultranet.workers.dev";
+  const form = document.getElementById("setup");
+  const button = document.getElementById("submit");
+  const status = document.getElementById("status");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const secret = document.getElementById("secret").value;
+    const password = document.getElementById("password").value;
+    const confirm = document.getElementById("confirm").value;
+    if (password !== confirm) {
+      status.className = "err";
+      status.textContent = "দুটি পাসওয়ার্ড মিলছে না।";
+      return;
+    }
+    const payload = {
+      name: document.getElementById("name").value.trim(),
+      mobile: document.getElementById("mobile").value.trim(),
+      email: document.getElementById("email").value.trim(),
+      password
+    };
+    button.disabled = true;
+    status.className = "";
+    status.textContent = "নিরাপদ সংযোগে অনুরোধ পাঠানো হচ্ছে…";
+    try {
+      const response = await fetch(API + "/admin/bootstrap", {
+        method: "POST",
+        mode: "cors",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Setup-Secret": secret
+        },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+        referrerPolicy: "no-referrer"
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) {
+        const messages = {
+          invalid_setup_secret: "Secret সঠিক নয়।",
+          admin_already_initialized_or_mobile_unavailable: "Admin আগে থেকেই তৈরি আছে অথবা মোবাইল নম্বরটি ব্যবহৃত।",
+          too_many_attempts: "অনেকবার চেষ্টা হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।",
+          admin_setup_unavailable: "Worker-এ Admin setup secret ঠিকভাবে সেট করা নেই।"
+        };
+        throw new Error(messages[result.error] || ("অনুরোধ ব্যর্থ হয়েছে (HTTP " + response.status + ")।"));
+      }
+      form.reset();
+      status.className = "ok";
+      status.textContent = "Admin অ্যাকাউন্ট তৈরি হয়েছে। এই পেজ বন্ধ করুন এবং পোর্টালে Admin হিসেবে লগইন করুন। লগইন কাজ না করলে ব্রাউজারের third-party cookie restriction পরীক্ষা করতে হবে।";
+    } catch (error) {
+      status.className = "err";
+      status.textContent = error instanceof TypeError
+        ? "সংযোগ ব্যর্থ। ইন্টারনেট, GitHub Pages deployment এবং Worker CORS পরীক্ষা করুন।"
+        : error.message;
+    } finally {
+      document.getElementById("secret").value = "";
+      document.getElementById("password").value = "";
+      document.getElementById("confirm").value = "";
+      button.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
