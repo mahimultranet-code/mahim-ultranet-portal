@@ -195,10 +195,11 @@ export default {
     const adminComplaintAllowed = Boolean(adminComplaintReply);
     const adminPackageAction = url.pathname.match(/^\/admin\/packages\/(\d+)$/);
     const adminRouterUsernameAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/mikrotik-username$/);
+    const adminPackageDispatchAction = url.pathname.match(/^\/admin\/package-orders\/(\d+)\/dispatch$/);
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/password-recovery", "/admin/dashboard", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/password-recovery", "/admin/dashboard", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminPackageDispatchAction) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
@@ -771,6 +772,74 @@ export default {
         return json({ ok: true, package_id: packageId, is_active: active }, 200, cors);
       }
 
+      if (adminPackageDispatchAction && request.method === "POST") {
+        const admin = await getSessionCustomer(env.DB, request);
+        if (!admin) return fail("unauthorized", 401, cors);
+        if (admin.role !== "admin") return fail("forbidden", 403, cors);
+        const packageOrderId = Number(adminPackageDispatchAction[1]);
+        if (!Number.isSafeInteger(packageOrderId) || packageOrderId < 1) return fail("invalid_package_order_id", 400, cors);
+        if (!(await rateLimit(env.DB, request, "admin-package-dispatch", String(admin.id)))) {
+          return fail("too_many_attempts", 429, cors);
+        }
+        const order = await env.DB.prepare(
+          `SELECT cp.id, cp.customer_id, cp.service_type, cp.speed_mbps, cp.status, cp.router_id,
+                  c.mikrotik_username, p.duration_minutes
+           FROM customer_packages cp
+           JOIN customers c ON c.id = cp.customer_id
+           JOIN packages p ON p.id = cp.package_id
+           WHERE cp.id = ? AND c.role = 'customer' LIMIT 1`,
+        ).bind(packageOrderId).first();
+        if (!order) return fail("package_order_not_found", 404, cors);
+        if (order.status !== "pending") return fail("package_order_not_pending", 409, cors);
+        if (order.router_id !== null && order.router_id !== undefined) return fail("package_order_already_assigned", 409, cors);
+        const username = typeof order.mikrotik_username === "string" ? order.mikrotik_username.trim() : "";
+        if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(username)) return fail("customer_mikrotik_username_required", 409, cors);
+        if (!["hotspot", "pppoe"].includes(order.service_type) ||
+            !Number.isSafeInteger(Number(order.duration_minutes)) || Number(order.duration_minutes) < 1 ||
+            !Number.isSafeInteger(Number(order.speed_mbps)) || Number(order.speed_mbps) < 1) {
+          return fail("package_order_configuration_invalid", 409, cors);
+        }
+        const router = await env.DB.prepare(
+          "SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1",
+        ).first();
+        if (!router) return fail("no_enabled_router", 409, cors);
+        const jobType = order.service_type === "pppoe" ? "activate_pppoe" : "activate_hotspot";
+        const profile = order.service_type === "pppoe" ? "Mahim-PPPoE-10M" : "Mahim-Hotspot-5M";
+        const payload = JSON.stringify({
+          customer_package_id: Number(order.id),
+          username,
+          service_type: order.service_type,
+          profile,
+          speed_mbps: Number(order.speed_mbps),
+          duration_minutes: Number(order.duration_minutes),
+        });
+        const queued = await env.DB.prepare(
+          "INSERT OR IGNORE INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, ?, ?, ?)",
+        ).bind(router.id, jobType, payload, "activate:package:" + order.id).run();
+        if (Number(queued.meta?.changes || 0) !== 1) {
+          const existing = await env.DB.prepare(
+            "SELECT router_id, status FROM router_jobs WHERE idempotency_key = ? LIMIT 1",
+          ).bind("activate:package:" + order.id).first();
+          if (!existing || Number(existing.router_id) !== Number(router.id)) {
+            return fail("package_dispatch_conflict", 409, cors);
+          }
+          return json({ ok: true, package_order_id: Number(order.id), status: existing.status, replayed: true }, 200, cors);
+        }
+        const assigned = await env.DB.prepare(
+          "UPDATE customer_packages SET router_id = ? WHERE id = ? AND status = 'pending' AND router_id IS NULL",
+        ).bind(router.id, order.id).run();
+        if (Number(assigned.meta?.changes || 0) !== 1) {
+          await env.DB.prepare(
+            "UPDATE router_jobs SET status = 'cancelled', completed_at = CURRENT_TIMESTAMP WHERE idempotency_key = ? AND status = 'queued'",
+          ).bind("activate:package:" + order.id).run();
+          return fail("package_order_changed_retry", 409, cors);
+        }
+        await env.DB.prepare(
+          "INSERT INTO admin_logs (admin_id, action, details) VALUES (?, 'package_order_dispatch_approved', ?)",
+        ).bind(admin.id, "package_order_id=" + order.id + ";router_id=" + router.id).run();
+        return json({ ok: true, package_order_id: Number(order.id), router_id: Number(router.id), status: "queued" }, 202, cors);
+      }
+
       if (url.pathname === "/admin/package-orders" && request.method === "GET") {
         const admin = await getSessionCustomer(env.DB, request);
         if (!admin) return fail("unauthorized", 401, cors);
@@ -966,52 +1035,7 @@ export default {
           env.DB.prepare("INSERT INTO admin_logs (admin_id, action, details) SELECT ?, 'customer_mikrotik_username_set', 'customer_id=' || ? WHERE changes() = 1").bind(admin.id, customerId),
         ]);
         if (Number(results?.[0]?.meta?.changes || 0) !== 1) return fail("customer_not_found_or_username_already_in_use", 409, cors);
-        let queuedOrders = 0;
-        const router = await env.DB.prepare("SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1").first();
-        if (router) {
-          const pending = await env.DB.prepare(
-            "SELECT cp.id, cp.service_type, cp.speed_mbps, p.duration_minutes FROM customer_packages cp JOIN packages p ON p.id = cp.package_id WHERE cp.customer_id = ? AND cp.status = 'pending' AND cp.router_id IS NULL ORDER BY cp.id ASC LIMIT 50",
-          ).bind(customerId).all();
-          for (const item of pending.results || []) {
-            const jobType = item.service_type === "pppoe" ? "activate_pppoe" : "activate_hotspot";
-            const profile = item.service_type === "pppoe" ? "Mahim-PPPoE-10M" : "Mahim-Hotspot-5M";
-            const payload = JSON.stringify({
-              customer_package_id: Number(item.id),
-              username,
-              service_type: item.service_type,
-              profile,
-              speed_mbps: Number(item.speed_mbps),
-              duration_minutes: Number(item.duration_minutes),
-            });
-            const queued = await env.DB.prepare(
-              "INSERT OR IGNORE INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, ?, ?, ?)",
-            ).bind(router.id, jobType, payload, "activate:package:" + item.id).run();
-            if (Number(queued.meta?.changes || 0) === 1) {
-              await env.DB.prepare("UPDATE customer_packages SET router_id = ? WHERE id = ? AND status = 'pending'").bind(router.id, item.id).run();
-              queuedOrders++;
-            }
-          }
-          const emergencyPending = await env.DB.prepare(
-            "SELECT id FROM emergency_requests WHERE customer_id = ? AND status = 'approved' AND access_status = 'pending' AND approved_by IS NOT NULL AND router_id IS NULL ORDER BY id ASC LIMIT 20",
-          ).bind(customerId).all();
-          for (const item of emergencyPending.results || []) {
-            const payload = JSON.stringify({
-              emergency_request_id: Number(item.id),
-              username,
-              service_type: "hotspot",
-              profile: "Mahim-Hotspot-5M",
-              duration_minutes: 300,
-            });
-            const queued = await env.DB.prepare(
-              "INSERT OR IGNORE INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, 'emergency_activate', ?, ?)",
-            ).bind(router.id, payload, "activate:emergency:" + item.id).run();
-            if (Number(queued.meta?.changes || 0) === 1) {
-              await env.DB.prepare("UPDATE emergency_requests SET router_id = ? WHERE id = ? AND access_status = 'pending'").bind(router.id, item.id).run();
-              queuedOrders++;
-            }
-          }
-        }
-        return json({ ok: true, customer_id: customerId, mikrotik_username: username, queued_orders: queuedOrders }, 200, cors);
+        return json({ ok: true, customer_id: customerId, mikrotik_username: username, queued_orders: 0, message: "username_saved_dispatch_requires_explicit_order_approval" }, 200, cors);
       }
 
       if (url.pathname === "/admin/payments" && request.method === "GET") {
