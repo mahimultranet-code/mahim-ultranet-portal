@@ -211,12 +211,27 @@ export default {
         if (typeof env.ADMIN_SETUP_SECRET !== "string" || env.ADMIN_SETUP_SECRET.length < 16) {
           return fail("admin_setup_unavailable", 503, cors);
         }
-        if (!(await rateLimit(env.DB, request, "admin-bootstrap"))) {
-          return fail("too_many_attempts", 429, cors);
-        }
+
+        // Give bootstrap failures a safe, stage-specific code without logging secrets or request data.
+        const bootstrapStep = async (stage, operation) => {
+          try {
+            return await operation();
+          } catch (error) {
+            console.error("admin_bootstrap_failed", {
+              stage,
+              error_name: error instanceof Error ? error.name : "UnknownError",
+              error_message: error instanceof Error ? String(error.message).slice(0, 180) : "Unknown failure",
+            });
+            throw new Error("admin_bootstrap_" + stage);
+          }
+        };
+
+        const allowed = await bootstrapStep("rate_limit", () => rateLimit(env.DB, request, "admin-bootstrap"));
+        if (!allowed) return fail("too_many_attempts", 429, cors);
+
         const suppliedSecret = request.headers.get("X-Admin-Setup-Secret") || "";
-        const expectedHash = await sha256(env.ADMIN_SETUP_SECRET);
-        const suppliedHash = await sha256(suppliedSecret);
+        const expectedHash = await bootstrapStep("secret_check", () => sha256(env.ADMIN_SETUP_SECRET));
+        const suppliedHash = await bootstrapStep("secret_check", () => sha256(suppliedSecret));
         let secretMismatch = expectedHash.length ^ suppliedHash.length;
         for (let i = 0; i < Math.min(expectedHash.length, suppliedHash.length); i++) {
           secretMismatch |= expectedHash.charCodeAt(i) ^ suppliedHash.charCodeAt(i);
@@ -234,21 +249,29 @@ export default {
           return fail("invalid_email", 400, cors);
         }
         if (password.length < 12 || password.length > 128) return fail("weak_password", 400, cors);
-        const passwordHash = await hashPassword(password);
-        const inserted = await env.DB.prepare(
+
+        const existingMobile = await bootstrapStep("mobile_check", () =>
+          env.DB.prepare("SELECT id, role FROM customers WHERE mobile = ? LIMIT 1").bind(mobile).first()
+        );
+        if (existingMobile) return fail("mobile_already_registered", 409, cors);
+
+        const passwordHash = await bootstrapStep("password_hash", () => hashPassword(password));
+        const inserted = await bootstrapStep("customer_insert", () => env.DB.prepare(
           "INSERT INTO customers (name, mobile, password_hash, role, email, is_verified) SELECT ?, ?, ?, 'admin', ?, 1 WHERE NOT EXISTS (SELECT 1 FROM customers WHERE role = 'admin')",
-        ).bind(name, mobile, passwordHash, email).run();
+        ).bind(name, mobile, passwordHash, email).run());
         const adminId = Number(inserted.meta?.last_row_id || 0);
         if (Number(inserted.meta?.changes || 0) !== 1 || !Number.isSafeInteger(adminId) || adminId < 1) {
           return fail("admin_already_initialized_or_mobile_unavailable", 409, cors);
         }
-        await env.DB.prepare(
+
+        await bootstrapStep("wallet_create", () => env.DB.prepare(
           "INSERT OR IGNORE INTO wallets (customer_id, balance_taka) VALUES (?, 0)",
-        ).bind(adminId).run();
-        const token = await createSession(env.DB, adminId);
-        const admin = await env.DB.prepare(
+        ).bind(adminId).run());
+        const token = await bootstrapStep("session_create", () => createSession(env.DB, adminId));
+        const admin = await bootstrapStep("admin_readback", () => env.DB.prepare(
           "SELECT id, name, mobile, email, role, is_verified, mikrotik_username FROM customers WHERE id = ?",
-        ).bind(adminId).first();
+        ).bind(adminId).first());
+        if (!admin) throw new Error("admin_bootstrap_admin_readback");
         return json({ ok: true, customer: publicCustomer(admin) }, 201, {
           ...cors,
           "set-cookie": sessionCookie(token),
@@ -1029,6 +1052,9 @@ export default {
     } catch (error) {
       if (error?.message === "payload_too_large") return fail("payload_too_large", 413, cors);
       if (error instanceof SyntaxError) return fail("invalid_json", 400, cors);
+      if (error instanceof Error && error.message.startsWith("admin_bootstrap_")) {
+        return fail(error.message, 500, cors);
+      }
       // Log only server-side diagnostic metadata; never log request bodies, cookies, or secrets.
       console.error("worker_request_failed", {
         path: url.pathname,
