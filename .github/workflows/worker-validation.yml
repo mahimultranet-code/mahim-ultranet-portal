@@ -95,5 +95,22 @@ jobs:
           db.execute("INSERT INTO payment_requests (customer_id, method, sender_mobile, transaction_id, amount_taka) VALUES (?, 'bkash', '01900000000', 'CI-10-OK', 10)", (customer_id,))
           print("OK minimum recharge rule: ৳9 rejected; ৳10 accepted")
           PY
+      - name: Guard RouterOS v7.4 installer safety markers
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          script = Path("worker/routeros/mahim-ultranet-agent-v7.4.rsc").read_text(encoding="utf-8")
+          required = {
+              "token placeholder": "REPLACE-WITH-ONE-TIME-ROUTER-TOKEN",
+              "fetch permission": "policy=read,write,test,ftp",
+              "TLS certificate validation": "check-certificate=yes",
+              "acknowledgement response validation": 'ackResponse->"ok"',
+              "acknowledgement HTTP result validation": 'ackResult->"status"',
+          }
+          for label, marker in required.items():
+              assert marker in script, f"Missing {label} marker in RouterOS installer"
+          assert "mahimRouterToken" not in script, "Installer must not depend on a separate transient global token"
+          print("OK RouterOS installer safety markers")
+          PY
       - name: Build Worker with Wrangler
         run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/mahim-ultranet-worker-build --config worker/wrangler.toml
