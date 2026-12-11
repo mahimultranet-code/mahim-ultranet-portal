@@ -245,3 +245,51 @@ test("Hotspot credentials are encrypted with a 32-byte AES-GCM key", async () =>
     /credential_encryption_key_invalid/,
   );
 });
+
+test("router enrollment registers the router but never dispatches pending customer jobs", async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return {
+        bind(...values) {
+          return {
+            first: async () => {
+              if (sql.includes("SELECT attempts FROM rate_limits")) return { attempts: 1 };
+              if (sql.includes("SELECT id FROM routers WHERE router_key")) return { id: 77 };
+              return null;
+            },
+            run: async () => ({ meta: { changes: 1 } }),
+            all: async () => ({ results: [] }),
+          };
+        },
+      };
+    },
+  };
+  const response = await worker.fetch(
+    new Request("https://staging.example/router/enroll", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": "192.0.2.12",
+        "X-Router-Enroll-Secret": "enrollment-secret-".padEnd(40, "x"),
+      },
+      body: JSON.stringify({
+        router_key: "mahim-hapac2-main",
+        router_name: "Mahim UltraNet hAP ac2",
+        routeros_version: "7.24",
+      }),
+    }),
+    { DB: db, ROUTER_ENROLLMENT_SECRET: "enrollment-secret-".padEnd(40, "x") },
+  );
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.queued_orders, 0);
+  assert.equal(body.message, "store_token_securely_once_no_jobs_dispatched");
+  assert.ok(body.router_token);
+  assert.equal(statements.some((sql) => sql.includes("INSERT OR IGNORE INTO router_jobs")), false);
+  assert.equal(statements.some((sql) => sql.includes("FROM customer_packages")), false);
+  assert.equal(statements.some((sql) => sql.includes("FROM emergency_requests")), false);
+  assert.equal(statements.some((sql) => sql.includes("FROM hotspot_provisioning")), false);
+});
