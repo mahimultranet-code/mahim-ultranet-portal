@@ -186,7 +186,7 @@ export async function handleRouterAgent(request, env, url) {
       // Enrollment is deliberately side-effect free: do not assign pending customer,
       // emergency, or Hotspot provisioning work to a newly enrolled router.
       // A separate, explicit operator-controlled workflow must authorize job dispatch.
-      return response({ ok: true, router_key: routerKey, router_token: plainToken, queued_orders: queuedOrders, message: "store_token_securely_once" }, 201);
+      return response({ ok: true, router_key: routerKey, router_token: plainToken, queued_orders: 0, message: "store_token_securely_once_no_jobs_dispatched" }, 201);
     }
 
     if (url.pathname === "/router/poll" && request.method === "GET") {
