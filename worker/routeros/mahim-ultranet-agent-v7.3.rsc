@@ -7,7 +7,7 @@
 :global mahimRouterToken;
 :global ultranetRouterToken $mahimRouterToken;
 :global mahimAuthHeader;
-:if ([:len $mahimAuthHeader] != 65) do={ :set mahimAuthHeader ("Authorization: Bearer " . $ultranetRouterToken); }
+:set mahimAuthHeader ("Authorization: Bearer " . $ultranetRouterToken);
 
 :if ([:len $ultranetApiBase] < 20 || [:typeof [:find $ultranetApiBase "REPLACE-"]] != "nil") do={ :error "Set staging Worker URL first"; }
 :if ([:len $ultranetRouterToken] < 40 || [:typeof [:find $ultranetRouterToken "REPLACE-"]] != "nil") do={ :error "Set router token first"; }
@@ -87,7 +87,10 @@
 
 :local ackHeaders {$mahimAuthHeader;"Content-Type: application/json"};
 :local ackBody ("{\"status\":\"" . $resultStatus . "\",\"details\":{\"message\":\"" . $resultMessage . "\"}}");
-/tool fetch url=($ultranetApiBase . "/router/jobs/" . $jobId . "/ack") http-method=post http-header-field=$ackHeaders http-data=$ackBody check-certificate=yes output=user;
+:local ackResult [/tool fetch url=($ultranetApiBase . "/router/jobs/" . $jobId . "/ack") http-method=post http-header-field=$ackHeaders http-data=$ackBody check-certificate=yes output=user as-value];
+:if (($ackResult->"status") != "finished") do={ :error "Job acknowledgement request failed"; }
+:local ackResponse [:deserialize from=json value=($ackResult->"data")];
+:if (($ackResponse->"ok") != true) do={ :error "Job acknowledgement rejected by API"; }
 
 
 }
