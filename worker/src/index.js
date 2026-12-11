@@ -198,7 +198,7 @@ export default {
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/dashboard", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/password-recovery", "/admin/dashboard", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
@@ -207,6 +207,40 @@ export default {
     if (!["GET", "POST"].includes(request.method)) return fail("method_not_allowed", 405, cors);
 
     try {
+      if (url.pathname === "/admin/password-recovery" && request.method === "POST") {
+        if (typeof env.ADMIN_SETUP_SECRET !== "string" || env.ADMIN_SETUP_SECRET.length < 16) {
+          return fail("admin_recovery_unavailable", 503, cors);
+        }
+        const body = await readJson(request);
+        const mobile = typeof body.mobile === "string" ? body.mobile.trim() : "";
+        const password = typeof body.password === "string" ? body.password : "";
+        if (!/^01[3-9]\d{8}$/.test(mobile) || password.length < 12 || password.length > 128) {
+          return fail("invalid_recovery_details", 400, cors);
+        }
+        if (!(await rateLimit(env.DB, request, "admin-password-recovery", mobile))) {
+          return fail("too_many_attempts", 429, cors);
+        }
+        const suppliedSecret = request.headers.get("X-Admin-Setup-Secret") || "";
+        const expectedHash = await sha256(env.ADMIN_SETUP_SECRET);
+        const suppliedHash = await sha256(suppliedSecret);
+        let secretMismatch = expectedHash.length ^ suppliedHash.length;
+        for (let i = 0; i < Math.min(expectedHash.length, suppliedHash.length); i++) {
+          secretMismatch |= expectedHash.charCodeAt(i) ^ suppliedHash.charCodeAt(i);
+        }
+        if (secretMismatch !== 0) return fail("invalid_setup_secret", 403, cors);
+        const admin = await env.DB.prepare(
+          "SELECT id FROM customers WHERE mobile = ? AND role = 'admin' LIMIT 1",
+        ).bind(mobile).first();
+        if (!admin) return fail("admin_account_not_found", 404, cors);
+        const passwordHash = await hashPassword(password);
+        const updated = await env.DB.prepare(
+          "UPDATE customers SET password_hash = ? WHERE id = ? AND role = 'admin'",
+        ).bind(passwordHash, admin.id).run();
+        if (Number(updated.meta?.changes || 0) !== 1) return fail("admin_recovery_failed", 500, cors);
+        await env.DB.prepare("DELETE FROM sessions WHERE customer_id = ?").bind(admin.id).run();
+        return json({ ok: true, message: "admin_password_reset" }, 200, cors);
+      }
+
       if (url.pathname === "/admin/bootstrap" && request.method === "POST") {
         if (typeof env.ADMIN_SETUP_SECRET !== "string" || env.ADMIN_SETUP_SECRET.length < 16) {
           return fail("admin_setup_unavailable", 503, cors);
