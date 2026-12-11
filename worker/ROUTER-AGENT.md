@@ -34,10 +34,10 @@ The router makes outbound HTTPS requests only. Do not expose RouterOS API/8728 o
 - The one-minute Worker Cron queues an emergency expiry job after five hours; successful acknowledgement marks the emergency access expired.
 - The RouterOS template can create a new Hotspot user only for an authenticated encrypted provisioning job, and can enable/disable existing Hotspot users or PPP secrets for package lifecycle jobs.
 
-## RouterOS template
+## RouterOS installer
 
-See `routeros/mahim-ultranet-agent-template.rsc` (repository path: `worker/routeros/mahim-ultranet-agent-template.rsc`). Replace the staging Worker URL and one-time router token only after staging deployment/enrollment. It uses RouterOS JSON deserialization and HTTPS fetch. Test against a dedicated lab user first. The template intentionally does not create missing users, and a missing user/profile is reported as a failed job.
+Use `routeros/mahim-ultranet-agent-v7.4.rsc` (repository path: `worker/routeros/mahim-ultranet-agent-v7.4.rsc`) with the matching `routeros/MIKROTIK-SETUP.md` guide. The installer is standalone, includes the staging Worker URL, requires a locally inserted one-time router token, grants the `ftp` script policy needed by `/tool fetch`, and validates acknowledgement responses. The token is stored in the script source so it survives reboot; restrict script read access and protect backups/exports. It does not enroll the router or install a recurring Scheduler. Test on a dedicated lab hAP ac² running RouterOS 7.24 before touching the live router.
 
 ## Not ready for live customer traffic
 
-The worker code and template are not yet deployed or validated end-to-end. No Cloudflare deployment, D1 migration, live router enrollment, or RouterOS changes have been performed. Emergency Internet queueing and five-hour expiry are implemented on this feature branch but remain untested in staging. Keep production payments and live activation workflows unchanged until staging validation is complete.
+The worker code and v7.4 installer are merged to `main` but are not deployed or validated end-to-end. No Cloudflare deployment, D1 migration, staging router enrollment, live router enrollment, or RouterOS changes have been performed. Emergency Internet queueing and five-hour expiry are implemented but remain untested in staging. Keep production payments and live activation workflows unchanged until staging validation is complete.
