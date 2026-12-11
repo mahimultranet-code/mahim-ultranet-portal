@@ -38,12 +38,13 @@ The response includes `router_token`. Copy it privately once. It is only returne
 
 ## Step 3 — install and manually test the agent
 
-1. Download `mahim-ultranet-agent-v7.rsc` from this repository and edit the `ultranetRouterToken` value locally with the one-time token.
-2. Set `ultranetApiBase` to the staging URL shown in the script.
+1. Download `mahim-ultranet-agent-v7.4.rsc` from this repository.
+2. Open the file locally and replace only `REPLACE-WITH-ONE-TIME-ROUTER-TOKEN` with the one-time `router_token` returned by enrollment. Do not paste the token into chat or GitHub. The API URL is already set to staging.
 3. Upload the edited file to **Files** in WinBox.
-4. Import it once from Terminal: `/import file-name=mahim-ultranet-agent-v7.rsc`.
-5. The import creates a script named `MahimUltraNetAgent`. Inspect it in System → Scripts, then run one manual test: `/system script run MahimUltraNetAgent`.
+4. Import it once from Terminal: `/import file-name=mahim-ultranet-agent-v7.4.rsc`.
+5. The import creates a script named `MahimUltraNetAgent` with the `ftp` policy required for RouterOS `/tool fetch`. Inspect it in System → Scripts, then run one manual test: `/system script run MahimUltraNetAgent`.
 6. Verify the Worker records `last_seen_at` and an empty poll returns `job: null`. Do not test account creation on a live customer.
+7. The router token is stored in the script source so it survives reboot. Restrict who can read RouterOS scripts and protect router backups/exports; rotate the token by re-enrolling if the router or backup is exposed.
 
 ## Step 4 — enable recurring polling only after manual test
 
@@ -59,7 +60,7 @@ Check `/system scheduler print detail` and `/log print where message~"Mahim"`. I
 ## Important current limitations
 
 - This agent is a staging integration. The staging Worker must be deployed and its D1 migrations/secrets configured first.
-- RouterOS script syntax and HTTPS header formatting must be verified on a lab hAP ac² running RouterOS 7.24 before live use.
+- RouterOS script syntax and HTTPS header formatting must still be verified on a lab hAP ac² running RouterOS 7.24 before live use. The repository CI does not emulate RouterOS.
 - The required Hotspot profile `Mahim-Hotspot-5M` must exist. This guide does not create or modify profiles.
 - The agent can create a Hotspot user only for a signed, queued provisioning job. It will not overwrite a username owned by another record.
 - PPPoE, package expiry, emergency Internet, and existing account lifecycle actions also require end-to-end lab validation.
