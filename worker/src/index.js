@@ -1029,6 +1029,13 @@ export default {
     } catch (error) {
       if (error?.message === "payload_too_large") return fail("payload_too_large", 413, cors);
       if (error instanceof SyntaxError) return fail("invalid_json", 400, cors);
+      // Log only server-side diagnostic metadata; never log request bodies, cookies, or secrets.
+      console.error("worker_request_failed", {
+        path: url.pathname,
+        method: request.method,
+        error_name: error instanceof Error ? error.name : "UnknownError",
+        error_message: error instanceof Error ? String(error.message).slice(0, 240) : "Unknown failure",
+      });
       return fail("internal_error", 500, cors);
     }
 
