@@ -244,8 +244,8 @@ export default {
         const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
         const password = typeof body.password === "string" ? body.password : "";
         if (name.length < 2 || name.length > 80) return fail("invalid_name", 400, cors);
-        if (!/^01[3-9]\\d{8}$/.test(mobile)) return fail("invalid_mobile", 400, cors);
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+        if (!/^01[3-9]\d{8}$/.test(mobile)) return fail("invalid_mobile", 400, cors);
+        if (!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email) || email.length > 254) {
           return fail("invalid_email", 400, cors);
         }
         if (password.length < 12 || password.length > 128) return fail("weak_password", 400, cors);
