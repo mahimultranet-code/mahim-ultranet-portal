@@ -849,7 +849,7 @@ export default {
         const rawLimit = Number(url.searchParams.get("limit") || 50);
         const limit = Number.isInteger(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 50;
         const result = await env.DB.prepare(
-          "SELECT cp.id, cp.customer_id, c.name AS customer_name, c.mobile AS customer_mobile, cp.package_id, p.duration, cp.service_type, cp.price_taka, cp.speed_mbps, cp.status, cp.created_at FROM customer_packages cp JOIN customers c ON c.id = cp.customer_id LEFT JOIN packages p ON p.id = cp.package_id WHERE cp.status = ? ORDER BY cp.id DESC LIMIT ?",
+          "SELECT cp.id, cp.customer_id, c.name AS customer_name, c.mobile AS customer_mobile, c.mikrotik_username, cp.package_id, p.duration, cp.service_type, cp.price_taka, cp.speed_mbps, cp.status, cp.created_at FROM customer_packages cp JOIN customers c ON c.id = cp.customer_id LEFT JOIN packages p ON p.id = cp.package_id WHERE cp.status = ? ORDER BY cp.id DESC LIMIT ?",
         ).bind(status, limit).all();
         return json({ ok: true, orders: result.results || [] }, 200, cors);
       }
