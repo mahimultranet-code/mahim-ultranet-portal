@@ -29,7 +29,7 @@ Cloudflare Worker source for the Mahim UltraNet customer portal.
 - Overlapping access is blocked for the same customer/service while a package is `pending`, `active`, or `expiring`. Hotspot emergency access and a normal Hotspot package cannot overlap, preventing one session's expiry job from disabling another session.
 - A one-minute Worker Cron queues expiry jobs for active package records. Router-reported execution failures are requeued up to eight attempts; exhausted jobs remain failed for operator review.
 - Admins can map an existing RouterOS login to a portal customer with `POST /admin/customers/{id}/mikrotik-username` and JSON `{ "mikrotik_username": "existing-router-login" }`. The username must already exist on the router.
-- `routeros/mahim-ultranet-agent-v7.rsc` is a RouterOS v7 executor installer for existing Hotspot users and PPP secrets. It does not enroll the router and does not install a recurring Scheduler. Configure the staging Worker URL and one-time router token only after a dedicated staging router has been enrolled.
+- `routeros/mahim-ultranet-agent-v7.4.rsc` is the current standalone RouterOS v7 installer. It supports authenticated Hotspot provisioning, existing PPPoE accounts, expiry, and emergency access jobs. It does not enroll the router or install a recurring Scheduler. Edit the one-time token locally only after a dedicated staging router has been enrolled; the token is stored in the RouterOS script source, so restrict script read access and protect backups/exports.
 - The router must run this script repeatedly from a RouterOS Scheduler to poll jobs; the Scheduler command and required RouterOS policy must be validated on a lab router before installation. Without that recurring poll, queued activation and expiry jobs will not execute.
 - Do not enroll or connect the live router until the RouterOS executor, enrollment procedure, recurring poll schedule, credential/account mapping, retry behavior, and staging end-to-end tests are complete.
 
@@ -77,13 +77,13 @@ Take a D1 backup before applying migrations. Do not run these migrations against
 
 ## Not implemented — release blockers
 
-- Live MikroTik/RouterOS rollout and end-to-end validation for Hotspot and PPPoE. The outbound transport, package queue, and RouterOS template exist on a feature branch only.
+- Cloudflare staging deployment, D1 migration/secrets verification, dedicated lab-router enrollment, and end-to-end RouterOS validation for Hotspot and PPPoE. The backend and v7.4 installer are merged to `main`, but have not been deployed or run on the live hAP ac².
 - Live emergency RouterOS activation/expiry is wired into the queue, but it still needs staging and RouterOS lab validation.
 - Lab verification of RouterOS script execution, router profile prerequisites, recurring Scheduler installation/polling, acknowledgement retries, and package expiry.
 - Verified bKash/Nagad provider API or webhook reconciliation; payment approval is manual.
 - End-to-end Android Chrome verification of cross-site session cookies.
 - Full automated Worker + D1 integration test suite and verified staging test report.
-- Router enrollment helper and a tested, least-privilege recurring RouterOS Scheduler installation procedure.
+- A tested, least-privilege recurring RouterOS Scheduler installation procedure and lab verification of the installer on RouterOS 7.24.
 
 Do not advertise automatic Internet activation or accept real customer payments until the relevant integrations and end-to-end staging tests are implemented and verified.
 
