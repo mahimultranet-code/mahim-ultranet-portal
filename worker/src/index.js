@@ -1031,13 +1031,20 @@ export default {
         if (note.length < 3 || note.length > 200) return fail("invalid_note", 400, cors);
         const customer = await env.DB.prepare("SELECT id FROM customers WHERE id = ? AND role = 'customer' LIMIT 1").bind(customerId).first();
         if (!customer) return fail("customer_not_found", 404, cors);
-        const reference = "admin-credit:" + randomToken(18);
+        const idempotencyKey = request.headers.get("Idempotency-Key") || "";
+        if (!/^[A-Za-z0-9_-]{16,80}$/.test(idempotencyKey)) return fail("invalid_idempotency_key", 400, cors);
+        const reference = "admin-credit:" + admin.id + ":" + idempotencyKey;
         const results = await env.DB.batch([
-          env.DB.prepare("INSERT INTO wallet_transactions (customer_id, type, amount_taka, status, reference) VALUES (?, 'admin_credit', ?, 'success', ?)").bind(customerId, amount, reference),
+          env.DB.prepare("INSERT INTO wallet_transactions (customer_id, type, amount_taka, status, reference) VALUES (?, 'admin_credit', ?, 'success', ?) ON CONFLICT(reference) DO NOTHING").bind(customerId, amount, reference),
           env.DB.prepare("UPDATE wallets SET balance_taka = balance_taka + ? WHERE customer_id = ? AND changes() = 1").bind(amount, customerId),
           env.DB.prepare("INSERT INTO admin_logs (admin_id, action, details) SELECT ?, 'wallet_admin_credit', 'customer_id=' || ? || ';amount_taka=' || ? || ';note=' || ? WHERE changes() = 1").bind(admin.id, customerId, amount, note),
         ]);
-        if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) return fail("wallet_credit_failed", 409, cors);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+          const prior = await env.DB.prepare("SELECT customer_id, amount_taka, status FROM wallet_transactions WHERE reference = ? LIMIT 1").bind(reference).first();
+          if (!prior || Number(prior.customer_id) !== customerId || Number(prior.amount_taka) !== amount || prior.status !== "success") return fail("idempotency_key_conflict", 409, cors);
+        } else if (Number(results?.[1]?.meta?.changes || 0) !== 1) {
+          return fail("wallet_credit_failed", 409, cors);
+        }
         const balance = await env.DB.prepare("SELECT balance_taka FROM wallets WHERE customer_id = ?").bind(customerId).first();
         return json({ ok: true, customer_id: customerId, credited_taka: amount, balance_taka: Number(balance?.balance_taka || 0) }, 200, cors);
       }
