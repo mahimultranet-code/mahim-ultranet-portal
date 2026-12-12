@@ -191,6 +191,7 @@ export default {
     }
 
     const adminPaymentAction = url.pathname.match(/^\/admin\/payments\/(\d+)\/(approve|reject)$/);
+    const adminWalletCreditAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/wallet-credit$/);
     const adminComplaintReply = url.pathname.match(/^\/admin\/complaints\/(\d+)\/reply$/);
     const adminComplaintAllowed = Boolean(adminComplaintReply);
     const adminPackageAction = url.pathname.match(/^\/admin\/packages\/(\d+)$/);
@@ -199,7 +200,7 @@ export default {
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/password-recovery", "/admin/dashboard", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminPackageDispatchAction) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/password-recovery", "/admin/dashboard", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminPackageDispatchAction) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
@@ -1015,6 +1016,30 @@ export default {
           "SELECT c.id, c.name, c.mobile, c.email, c.is_verified, c.mikrotik_username, c.created_at, COALESCE(w.balance_taka, 0) AS balance_taka FROM customers c LEFT JOIN wallets w ON w.customer_id = c.id WHERE c.role = 'customer' AND (? = '' OR c.name LIKE '%' || ? || '%' OR c.mobile LIKE '%' || ? || '%') ORDER BY c.id DESC LIMIT ?",
         ).bind(search, search, search, limit).all();
         return json({ ok: true, customers: result.results || [] }, 200, cors);
+      }
+
+      if (adminWalletCreditAction && request.method === "POST") {
+        const admin = await getSessionCustomer(env.DB, request);
+        if (!admin) return fail("unauthorized", 401, cors);
+        if (admin.role !== "admin") return fail("forbidden", 403, cors);
+        const customerId = Number(adminWalletCreditAction[1]);
+        if (!Number.isSafeInteger(customerId) || customerId < 1) return fail("invalid_customer_id", 400, cors);
+        const body = await readJson(request);
+        const amount = Number(body.amount_taka);
+        const note = typeof body.note === "string" ? body.note.trim() : "";
+        if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100000) return fail("invalid_amount", 400, cors);
+        if (note.length < 3 || note.length > 200) return fail("invalid_note", 400, cors);
+        const customer = await env.DB.prepare("SELECT id FROM customers WHERE id = ? AND role = 'customer' LIMIT 1").bind(customerId).first();
+        if (!customer) return fail("customer_not_found", 404, cors);
+        const reference = "admin-credit:" + randomToken(18);
+        const results = await env.DB.batch([
+          env.DB.prepare("INSERT INTO wallet_transactions (customer_id, type, amount_taka, status, reference) VALUES (?, 'admin_credit', ?, 'success', ?)").bind(customerId, amount, reference),
+          env.DB.prepare("UPDATE wallets SET balance_taka = balance_taka + ? WHERE customer_id = ? AND changes() = 1").bind(amount, customerId),
+          env.DB.prepare("INSERT INTO admin_logs (admin_id, action, details) SELECT ?, 'wallet_admin_credit', 'customer_id=' || ? || ';amount_taka=' || ? || ';note=' || ? WHERE changes() = 1").bind(admin.id, customerId, amount, note),
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) return fail("wallet_credit_failed", 409, cors);
+        const balance = await env.DB.prepare("SELECT balance_taka FROM wallets WHERE customer_id = ?").bind(customerId).first();
+        return json({ ok: true, customer_id: customerId, credited_taka: amount, balance_taka: Number(balance?.balance_taka || 0) }, 200, cors);
       }
 
       if (adminRouterUsernameAction && request.method === "POST") {
