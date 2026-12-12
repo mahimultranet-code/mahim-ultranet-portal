@@ -1035,7 +1035,7 @@ export default {
         if (!/^[A-Za-z0-9_-]{16,80}$/.test(idempotencyKey)) return fail("invalid_idempotency_key", 400, cors);
         const reference = "admin-credit:" + admin.id + ":" + idempotencyKey;
         const results = await env.DB.batch([
-          env.DB.prepare("INSERT INTO wallet_transactions (customer_id, type, amount_taka, status, reference) VALUES (?, 'admin_credit', ?, 'success', ?) ON CONFLICT(reference) DO NOTHING").bind(customerId, amount, reference),
+          env.DB.prepare("INSERT INTO wallet_transactions (customer_id, type, amount_taka, status, reference) VALUES (?, 'admin_credit', ?, 'success', ?) ON CONFLICT(reference) WHERE reference IS NOT NULL DO NOTHING").bind(customerId, amount, reference),
           env.DB.prepare("UPDATE wallets SET balance_taka = balance_taka + ? WHERE customer_id = ? AND changes() = 1").bind(amount, customerId),
           env.DB.prepare("INSERT INTO admin_logs (admin_id, action, details) SELECT ?, 'wallet_admin_credit', 'customer_id=' || ? || ';amount_taka=' || ? || ';note=' || ? WHERE changes() = 1").bind(admin.id, customerId, amount, note),
         ]);
