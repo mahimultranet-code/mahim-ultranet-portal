@@ -1,0 +1,43 @@
+name: Deploy Mahim UltraNet Worker to PRODUCTION
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mahim-ultranet-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Guard production-only configuration
+        working-directory: worker
+        run: |
+          grep -Eq '^name = "mahim-ultranet-api-v2"$' wrangler.production.toml
+          grep -Eq '^database_name = "mahim-ultranet-db"$' wrangler.production.toml
+          grep -Eq '^database_id = "396fa258-9bd3-42b6-9e8c-1ffb1c953ea4"$' wrangler.production.toml
+          ! grep -q 'mahim-ultranet-db-staging' wrangler.production.toml
+          echo "Production Worker and Production D1 confirmed."
+
+      - name: Apply database migrations to PRODUCTION
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 migrations apply mahim-ultranet-db --remote --config wrangler.production.toml
+          workingDirectory: worker
+
+      - name: Deploy Worker to PRODUCTION
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config wrangler.production.toml
+          workingDirectory: worker
