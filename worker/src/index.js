@@ -1,5 +1,4 @@
 import { handleRouterAgent, encryptHotspotPassword, queuePendingHotspotProvisioning } from "./router-agent.js";
-const SERVICE = "mahim-ultranet-api-v2-staging";
 const ALLOWED_ORIGIN = "https://mahimultranet-code.github.io";
 const SESSION_COOKIE = "__Host-ultranet_session";
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
@@ -181,7 +180,7 @@ export default {
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      if (!env.DB) return json({ ok: false, service: SERVICE, database: "not_configured" }, 503, cors);
+      if (!env.DB) return json({ ok: false, service: (env.SERVICE_NAME || "mahim-ultranet-api-v2-staging"), database: "not_configured" }, 503, cors);
       try {
         await env.DB.prepare("SELECT 1 AS healthy").first();
         return json({ ok: true, service: SERVICE, database: "connected" }, 200, cors);
