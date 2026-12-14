@@ -183,9 +183,9 @@ export default {
       if (!env.DB) return json({ ok: false, service: (env.SERVICE_NAME || "mahim-ultranet-api-v2-staging"), database: "not_configured" }, 503, cors);
       try {
         await env.DB.prepare("SELECT 1 AS healthy").first();
-        return json({ ok: true, service: SERVICE, database: "connected" }, 200, cors);
+        return json({ ok: true, service: (env.SERVICE_NAME || "mahim-ultranet-api-v2-staging"), database: "connected" }, 200, cors);
       } catch {
-        return json({ ok: false, service: SERVICE, database: "unavailable" }, 503, cors);
+        return json({ ok: false, service: (env.SERVICE_NAME || "mahim-ultranet-api-v2-staging"), database: "unavailable" }, 503, cors);
       }
     }
 
