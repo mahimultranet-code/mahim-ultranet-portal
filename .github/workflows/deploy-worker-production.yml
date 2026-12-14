@@ -26,14 +26,8 @@ jobs:
           ! grep -q 'mahim-ultranet-db-staging' wrangler.production.toml
           echo "Production Worker and Production D1 confirmed."
 
-      - name: Apply database migrations to PRODUCTION
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: d1 migrations apply mahim-ultranet-db --remote --config wrangler.production.toml
-          workingDirectory: worker
-
+      # Production schema changes were applied manually and verified.
+      # Do not replay Wrangler migrations until the migration ledger is safely baselined.
       - name: Deploy Worker to PRODUCTION
         uses: cloudflare/wrangler-action@v3
         with:
