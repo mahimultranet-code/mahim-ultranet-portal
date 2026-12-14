@@ -1,0 +1,22 @@
+# Production-only Cloudflare Worker configuration.
+# Never use this file for staging or preview deployments.
+
+name = "mahim-ultranet-api-v2"
+main = "src/index.js"
+compatibility_date = "2026-11-10"
+workers_dev = true
+
+[vars]
+SERVICE_NAME = "mahim-ultranet-api-v2"
+
+[triggers]
+crons = ["*/1 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mahim-ultranet-db"
+database_id = "396fa258-9bd3-42b6-9e8c-1ffb1c953ea4"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
