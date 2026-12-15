@@ -18,7 +18,7 @@ button:disabled{opacity:.6;cursor:wait}.note{font-size:13px;background:#fff8e7;p
 </head>
 <body>
 <main>
-<h1>প্রথম Admin অ্যাকাউন্ট তৈরি</h1>
+<h1>Admin অ্যাকাউন্ট প্রতিস্থাপন</h1>
 <p>এই নিরাপদ পেজটি বিদ্যমান Admin অ্যাকাউন্টের পরিচয় ও লগইন তথ্য প্রতিস্থাপন করবে। Secret ও পাসওয়ার্ড শুধু HTTPS-এর মাধ্যমে Worker-এ পাঠানো হবে।</p>
 <p class="note">কোনো Secret বা পাসওয়ার্ড GitHub-এ সংরক্ষণ করা হয় না। এই পেজে এগুলো ব্রাউজারের storage-এও রাখা হয় না। নিরাপদ ব্যক্তিগত ডিভাইস ব্যবহার করুন।</p>
 <form id="setup" autocomplete="off">
@@ -82,7 +82,8 @@ button:disabled{opacity:.6;cursor:wait}.note{font-size:13px;background:#fff8e7;p
       if (!response.ok || !result.ok) {
         const messages = {
           invalid_setup_secret: "Secret সঠিক নয়।",
-          mobile_already_registered: "এই মোবাইল নম্বরটি অন্য অ্যাকাউন্টে ব্যবহৃত।",\n          admin_account_missing_or_ambiguous: "Admin অ্যাকাউন্টের অবস্থা নিশ্চিত করা যায়নি; সহায়তা প্রয়োজন।",
+          mobile_already_registered: "এই মোবাইল নম্বরটি অন্য অ্যাকাউন্টে ব্যবহৃত।",
+          admin_account_missing_or_ambiguous: "Admin অ্যাকাউন্টের অবস্থা নিশ্চিত করা যায়নি; সহায়তা প্রয়োজন।",
           too_many_attempts: "অনেকবার চেষ্টা হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।",
           admin_replacement_unavailable: "Worker-এ Admin setup secret ঠিকভাবে সেট করা নেই।"
         };
