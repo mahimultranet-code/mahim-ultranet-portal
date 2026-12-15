@@ -242,6 +242,53 @@ export default {
         return json({ ok: true, message: "admin_password_reset" }, 200, cors);
       }
 
+      if (url.pathname === "/admin/replace" && request.method === "POST") {
+        if (typeof env.ADMIN_SETUP_SECRET !== "string" || env.ADMIN_SETUP_SECRET.length < 16) {
+          return fail("admin_replacement_unavailable", 503, cors);
+        }
+        if (!(await rateLimit(env.DB, request, "admin-replacement"))) {
+          return fail("too_many_attempts", 429, cors);
+        }
+        const suppliedSecret = request.headers.get("X-Admin-Setup-Secret") || "";
+        const expectedHash = await sha256(env.ADMIN_SETUP_SECRET);
+        const suppliedHash = await sha256(suppliedSecret);
+        let secretMismatch = expectedHash.length ^ suppliedHash.length;
+        for (let i = 0; i < Math.min(expectedHash.length, suppliedHash.length); i++) {
+          secretMismatch |= expectedHash.charCodeAt(i) ^ suppliedHash.charCodeAt(i);
+        }
+        if (secretMismatch !== 0) return fail("invalid_setup_secret", 403, cors);
+
+        const body = await readJson(request);
+        const name = typeof body.name === "string" ? body.name.trim() : "";
+        const mobile = typeof body.mobile === "string" ? body.mobile.trim() : "";
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const password = typeof body.password === "string" ? body.password : "";
+        if (name.length < 2 || name.length > 80) return fail("invalid_name", 400, cors);
+        if (!/^01[3-9]\\d{8}$/.test(mobile)) return fail("invalid_mobile", 400, cors);
+        if (email && (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254)) {
+          return fail("invalid_email", 400, cors);
+        }
+        if (password.length < 12 || password.length > 128) return fail("weak_password", 400, cors);
+
+        const admins = await env.DB.prepare(
+          "SELECT id FROM customers WHERE role = 'admin' ORDER BY id LIMIT 2",
+        ).all();
+        if ((admins.results || []).length !== 1) return fail("admin_account_missing_or_ambiguous", 409, cors);
+        const adminId = admins.results[0].id;
+        const existingMobile = await env.DB.prepare(
+          "SELECT id FROM customers WHERE mobile = ? AND id != ? LIMIT 1",
+        ).bind(mobile, adminId).first();
+        if (existingMobile) return fail("mobile_already_registered", 409, cors);
+
+        const passwordHash = await hashPassword(password);
+        const updated = await env.DB.prepare(
+          "UPDATE customers SET name = ?, mobile = ?, email = ?, password_hash = ?, is_verified = 1 WHERE id = ? AND role = 'admin'",
+        ).bind(name, mobile, email || null, passwordHash, adminId).run();
+        if (Number(updated.meta?.changes || 0) !== 1) return fail("admin_replacement_failed", 500, cors);
+        await env.DB.prepare("DELETE FROM sessions WHERE customer_id = ?").bind(adminId).run();
+        return json({ ok: true, message: "admin_replaced" }, 200, cors);
+      }
+
       if (url.pathname === "/admin/bootstrap" && request.method === "POST") {
         if (typeof env.ADMIN_SETUP_SECRET !== "string" || env.ADMIN_SETUP_SECRET.length < 16) {
           return fail("admin_setup_unavailable", 503, cors);
