@@ -18,8 +18,8 @@ button:disabled{opacity:.6;cursor:wait}.note{font-size:13px;background:#fff8e7;p
 </head>
 <body>
 <main>
-<h1>Admin অ্যাকাউন্ট প্রতিস্থাপন</h1>
-<p>এই নিরাপদ পেজটি বিদ্যমান Admin অ্যাকাউন্টের পরিচয় ও লগইন তথ্য প্রতিস্থাপন করবে। Secret ও পাসওয়ার্ড শুধু HTTPS-এর মাধ্যমে Worker-এ পাঠানো হবে।</p>
+<h1>নতুন Admin Setup</h1>
+<p>এই পেজে Admin না থাকলে নতুন Admin তৈরি হবে; আগে থেকে একজন Admin থাকলে তার লগইন তথ্য প্রতিস্থাপন হবে। গ্রাহক ও আর্থিক তথ্য অক্ষত থাকবে।</p>
 <p class="note">কোনো Secret বা পাসওয়ার্ড GitHub-এ সংরক্ষণ করা হয় না। এই পেজে এগুলো ব্রাউজারের storage-এও রাখা হয় না। নিরাপদ ব্যক্তিগত ডিভাইস ব্যবহার করুন।</p>
 <form id="setup" autocomplete="off">
 <label for="name">Admin-এর নাম</label>
@@ -34,7 +34,7 @@ button:disabled{opacity:.6;cursor:wait}.note{font-size:13px;background:#fff8e7;p
 <input id="password" name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password">
 <label for="confirm">পাসওয়ার্ড আবার লিখুন</label>
 <input id="confirm" name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password">
-<button id="submit" type="submit">Admin অ্যাকাউন্ট প্রতিস্থাপন করুন</button>
+<button id="submit" type="submit">নতুন Admin তৈরি / প্রতিস্থাপন করুন</button>
 </form>
 <div id="status" role="status" aria-live="polite"></div>
 </main>
@@ -83,7 +83,7 @@ button:disabled{opacity:.6;cursor:wait}.note{font-size:13px;background:#fff8e7;p
         const messages = {
           invalid_setup_secret: "Secret সঠিক নয়।",
           mobile_already_registered: "এই মোবাইল নম্বরটি অন্য অ্যাকাউন্টে ব্যবহৃত।",
-          admin_account_missing_or_ambiguous: "Admin অ্যাকাউন্টের অবস্থা নিশ্চিত করা যায়নি; সহায়তা প্রয়োজন।",
+          admin_account_missing_or_ambiguous: "একাধিক Admin পাওয়া গেছে বা একই সময়ে Setup পরিবর্তিত হয়েছে। সহায়তা প্রয়োজন।",
           too_many_attempts: "অনেকবার চেষ্টা হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।",
           admin_replacement_unavailable: "Worker-এ Admin setup secret ঠিকভাবে সেট করা নেই।"
         };
@@ -91,7 +91,7 @@ button:disabled{opacity:.6;cursor:wait}.note{font-size:13px;background:#fff8e7;p
       }
       form.reset();
       status.className = "ok";
-      status.textContent = "Admin অ্যাকাউন্ট প্রতিস্থাপন হয়েছে। আগের Admin সেশন বাতিল করা হয়েছে। এই পেজ বন্ধ করুন এবং নতুন তথ্য দিয়ে পোর্টালে লগইন করুন। লগইন কাজ না করলে ব্রাউজারের third-party cookie restriction পরীক্ষা করতে হবে।";
+      status.textContent = result.message === "admin_created" ? "নতুন Admin তৈরি হয়েছে। এই পেজ বন্ধ করুন এবং নতুন তথ্য দিয়ে Admin পোর্টালে প্রবেশ করুন।" : "Admin অ্যাকাউন্টের তথ্য প্রতিস্থাপন হয়েছে। আগের Admin সেশন বাতিল করা হয়েছে। এই পেজ বন্ধ করুন এবং নতুন তথ্য দিয়ে পোর্টালে লগইন করুন।";
     } catch (error) {
       status.className = "err";
       status.textContent = error instanceof TypeError

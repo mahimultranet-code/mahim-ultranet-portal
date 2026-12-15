@@ -273,14 +273,43 @@ export default {
         const admins = await env.DB.prepare(
           "SELECT id FROM customers WHERE role = 'admin' ORDER BY id LIMIT 2",
         ).all();
-        if ((admins.results || []).length !== 1) return fail("admin_account_missing_or_ambiguous", 409, cors);
-        const adminId = admins.results[0].id;
+        const adminRows = admins.results || [];
+        if (adminRows.length > 1) return fail("admin_account_missing_or_ambiguous", 409, cors);
+
+        const passwordHash = await hashPassword(password);
+        if (adminRows.length === 0) {
+          // First-admin setup: insert only if no admin exists at write time.
+          const existingMobile = await env.DB.prepare(
+            "SELECT id FROM customers WHERE mobile = ? LIMIT 1",
+          ).bind(mobile).first();
+          if (existingMobile) return fail("mobile_already_registered", 409, cors);
+          const inserted = await env.DB.prepare(
+            "INSERT INTO customers (name, mobile, password_hash, role, email, is_verified) SELECT ?, ?, ?, 'admin', ?, 1 WHERE NOT EXISTS (SELECT 1 FROM customers WHERE role = 'admin')",
+          ).bind(name, mobile, passwordHash, email || null).run();
+          const newAdminId = Number(inserted.meta?.last_row_id || 0);
+          if (Number(inserted.meta?.changes || 0) !== 1 || !Number.isSafeInteger(newAdminId) || newAdminId < 1) {
+            return fail("admin_account_missing_or_ambiguous", 409, cors);
+          }
+          await env.DB.prepare(
+            "INSERT OR IGNORE INTO wallets (customer_id, balance_taka) VALUES (?, 0)",
+          ).bind(newAdminId).run();
+          const token = await createSession(env.DB, newAdminId);
+          const created = await env.DB.prepare(
+            "SELECT id, name, mobile, email, role, is_verified, mikrotik_username FROM customers WHERE id = ?",
+          ).bind(newAdminId).first();
+          if (!created) return fail("admin_replacement_failed", 500, cors);
+          return json({ ok: true, message: "admin_created", customer: publicCustomer(created) }, 201, {
+            ...cors,
+            "set-cookie": sessionCookie(token),
+          });
+        }
+
+        const adminId = adminRows[0].id;
         const existingMobile = await env.DB.prepare(
           "SELECT id FROM customers WHERE mobile = ? AND id != ? LIMIT 1",
         ).bind(mobile, adminId).first();
         if (existingMobile) return fail("mobile_already_registered", 409, cors);
 
-        const passwordHash = await hashPassword(password);
         const updated = await env.DB.prepare(
           "UPDATE customers SET name = ?, mobile = ?, email = ?, password_hash = ?, is_verified = 1 WHERE id = ? AND role = 'admin'",
         ).bind(name, mobile, email || null, passwordHash, adminId).run();
