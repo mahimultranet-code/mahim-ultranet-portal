@@ -129,6 +129,20 @@ const registerForm=$("registerForm");
 const registerStatus=$("registerStatus");
 const registerSubmit=$("registerSubmit");
 function registerMessage(message,isError=false){registerStatus.textContent=message;registerStatus.style.display="block";registerStatus.style.background=isError?"#fee2e2":"#e0f2fe";registerStatus.style.color=isError?"#991b1b":"#075985";toast(message)}
+let registerCooldownTimer=null;
+function startRegisterCooldown(seconds=900){
+ if(registerCooldownTimer)clearInterval(registerCooldownTimer);
+ let remaining=Math.max(1,Number(seconds)||900);
+ registerSubmit.disabled=true;
+ const update=()=>{
+  const minutes=Math.floor(remaining/60),secs=remaining%60;
+  registerStatus.textContent=`নিরাপত্তার জন্য নিবন্ধন সাময়িক বন্ধ আছে। আবার চেষ্টা করতে অপেক্ষা করুন: ${String(minutes).padStart(2,"0")}:${String(secs).padStart(2,"0")}`;
+  registerStatus.style.display="block";registerStatus.style.background="#fee2e2";registerStatus.style.color="#991b1b";
+  if(remaining<=0){clearInterval(registerCooldownTimer);registerCooldownTimer=null;registerSubmit.disabled=false;registerStatus.textContent="সময় শেষ হয়েছে। এখন একবার চেষ্টা করতে পারেন।";return}
+  remaining--;
+ };
+ update();registerCooldownTimer=setInterval(update,1000);
+}
 registerForm.addEventListener("invalid",event=>{registerMessage("লাল চিহ্নিত/প্রয়োজনীয় ঘরগুলো সঠিকভাবে পূরণ করুন। মোবাইল নম্বর ১১ সংখ্যার এবং পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।",true)},true);
 registerForm.onsubmit=async e=>{
  e.preventDefault();
@@ -143,10 +157,18 @@ registerForm.onsubmit=async e=>{
   me=d.customer;registerMessage("অ্যাকাউন্ট তৈরি হয়েছে।");showApp();
   toast("অ্যাকাউন্ট তৈরি হয়েছে। Hotspot অ্যাকাউন্ট স্বয়ংক্রিয়ভাবে তৈরি হবে।");
  }catch(x){
-  const message=x.name==="AbortError"?"সার্ভার থেকে ২০ সেকেন্ডের মধ্যে উত্তর আসেনি। ইন্টারনেট/সার্ভার পরীক্ষা করে আবার চেষ্টা করুন।":(x.message||"নিবন্ধন সম্পন্ন হয়নি। আবার চেষ্টা করুন।");
-  registerMessage("অ্যাকাউন্ট তৈরি হয়নি: "+message,true);
+  if(x.message==="mobile_already_registered"){
+   registerMessage("এই মোবাইল নম্বরে ইতিমধ্যে অ্যাকাউন্ট খোলা আছে। নতুন অ্যাকাউন্টের বদলে লগইন করুন।",true);
+   const loginLink=document.createElement("button");loginLink.type="button";loginLink.className="link";loginLink.textContent="এখন লগইন করুন";loginLink.onclick=()=>showAuth("login");registerStatus.append(" ");registerStatus.appendChild(loginLink);
+  }else if(x.message==="too_many_attempts"){
+   startRegisterCooldown(900);
+  }else{
+   const message=x.name==="AbortError"?"সার্ভার থেকে ২০ সেকেন্ডের মধ্যে উত্তর আসেনি। ইন্টারনেট/সার্ভার পরীক্ষা করে আবার চেষ্টা করুন।":(x.message||"নিবন্ধন সম্পন্ন হয়নি। আবার চেষ্টা করুন।");
+   registerMessage("অ্যাকাউন্ট তৈরি হয়নি: "+message,true);
+  }
  }finally{
-  clearTimeout(timeout);registerSubmit.disabled=false;registerSubmit.textContent="অ্যাকাউন্ট তৈরি করুন";
+  clearTimeout(timeout);registerSubmit.textContent="অ্যাকাউন্ট তৈরি করুন";
+  if(!registerCooldownTimer)registerSubmit.disabled=false;
  }
 };
 $("showRegister").onclick=()=>showAuth("register");$("showLogin").onclick=()=>showAuth("login");
