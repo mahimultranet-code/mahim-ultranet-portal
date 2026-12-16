@@ -415,7 +415,16 @@ export default {
         }
         if (password.length < 8 || password.length > 128) return fail("weak_password", 400, cors);
         if (password !== confirmPassword) return fail("password_mismatch", 400, cors);
-                if (!(await rateLimit(env.DB, request, "register", mobile))) return fail("too_many_attempts", 429, cors);
+
+        // Tell existing customers to sign in instead of attempting duplicate registration.
+        const existingCustomer = await env.DB.prepare(
+          "SELECT id FROM customers WHERE mobile = ? LIMIT 1",
+        ).bind(mobile).first();
+        if (existingCustomer) return fail("mobile_already_registered", 409, cors);
+
+        if (!(await rateLimit(env.DB, request, "register", mobile))) {
+          return json({ ok: false, error: "too_many_attempts", retry_after_seconds: 900 }, 429, cors);
+        }
 
         // Generate a strong private Hotspot credential automatically during signup.
         // The customer only chooses a portal password; never expose this credential in API output.
