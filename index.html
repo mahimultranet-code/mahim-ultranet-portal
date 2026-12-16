@@ -83,7 +83,7 @@ a{color:#67e8f9}
 <form id="loginForm"><div class="field"><label>মোবাইল নম্বর</label><input name="mobile" inputmode="numeric" autocomplete="tel" placeholder="01XXXXXXXXX" required pattern="01[3-9][0-9]{8}"></div><div class="field"><label>পাসওয়ার্ড</label><div class="password-wrap"><input name="password" type="password" autocomplete="current-password" required><button type="button" class="password-toggle" data-toggle-password aria-label="পাসওয়ার্ড দেখান" aria-pressed="false">👁️</button></div></div><button class="btn">লগইন করুন</button></form>
 <div class="links"><button class="link" id="showRegister">নতুন অ্যাকাউন্ট খুলুন</button></div></div>
 <div class="panel hidden" id="registerBox"><h1>নতুন অ্যাকাউন্ট</h1><p>সঠিক তথ্য দিয়ে নিবন্ধন করুন</p>
-<form id="registerForm"><div class="field"><label>পূর্ণ নাম</label><input name="name" required minlength="2" maxlength="80"></div><div class="field"><label>মোবাইল নম্বর</label><input name="mobile" inputmode="numeric" placeholder="01XXXXXXXXX" required pattern="01[3-9][0-9]{8}"></div><div class="field"><label>ইমেইল (ঐচ্ছিক)</label><input name="email" type="email"></div><div class="field"><label>পোর্টাল পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)</label><div class="password-wrap"><input name="password" type="password" minlength="8" autocomplete="new-password" required><button type="button" class="password-toggle" data-toggle-password aria-label="পাসওয়ার্ড দেখান" aria-pressed="false">👁️</button></div></div><div class="field"><label>পোর্টাল পাসওয়ার্ড নিশ্চিত করুন</label><div class="password-wrap"><input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required><button type="button" class="password-toggle" data-toggle-password aria-label="পাসওয়ার্ড দেখান" aria-pressed="false">👁️</button></div></div><button class="btn">অ্যাকাউন্ট তৈরি করুন</button></form><div class="links"><button class="link" id="showLogin">আগে থেকেই অ্যাকাউন্ট আছে? লগইন</button></div></div>
+<form id="registerForm"><div class="field"><label>পূর্ণ নাম</label><input name="name" required minlength="2" maxlength="80"></div><div class="field"><label>মোবাইল নম্বর</label><input name="mobile" inputmode="numeric" placeholder="01XXXXXXXXX" required pattern="01[3-9][0-9]{8}"></div><div class="field"><label>ইমেইল (ঐচ্ছিক)</label><input name="email" type="email"></div><div class="field"><label>পোর্টাল পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)</label><div class="password-wrap"><input name="password" type="password" minlength="8" autocomplete="new-password" required><button type="button" class="password-toggle" data-toggle-password aria-label="পাসওয়ার্ড দেখান" aria-pressed="false">👁️</button></div></div><div class="field"><label>পোর্টাল পাসওয়ার্ড নিশ্চিত করুন</label><div class="password-wrap"><input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required><button type="button" class="password-toggle" data-toggle-password aria-label="পাসওয়ার্ড দেখান" aria-pressed="false">👁️</button></div></div><div id="registerStatus" role="status" aria-live="polite" style="margin:10px 0;padding:10px;border-radius:10px;background:#f1f5f9;color:#0f172a;display:none"></div><button class="btn" id="registerSubmit" type="submit">অ্যাকাউন্ট তৈরি করুন</button></form><div class="links"><button class="link" id="showLogin">আগে থেকেই অ্যাকাউন্ট আছে? লগইন</button></div></div>
 </section>
 <section class="panel" style="margin-top:12px"><h2>📲 Android অ্যাপ</h2><p>Mahim UltraNet Android APK ডাউনলোড ও ইনস্টল করতে Releases পেজ দেখুন। নতুন APK প্রকাশ হলে এখানেই পাওয়া যাবে।</p><a class="btn secondary" href="https://github.com/mahimultranet-code/mahim-ultranet-portal/actions/runs/44535452471" target="_blank" rel="noopener">Android APK ডাউনলোড</a></section>
 <section id="app" class="hidden">
@@ -125,7 +125,30 @@ $("payMethod").onchange=()=>$("payNumber").textContent=$("payMethod").value==="b
 $("copyPay").onclick=()=>navigator.clipboard?.writeText($("payNumber").textContent).then(()=>toast("নম্বর কপি হয়েছে"));
 document.querySelectorAll("[data-toggle-password]").forEach(button=>{button.addEventListener("click",()=>{const input=button.parentElement.querySelector("input");const showing=input.type==="password";input.type=showing?"text":"password";button.textContent=showing?"🙈":"👁️";button.setAttribute("aria-label",showing?"পাসওয়ার্ড লুকান":"পাসওয়ার্ড দেখান");button.setAttribute("aria-pressed",String(showing))})});
 $("loginForm").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const d=await api("/auth/login",{method:"POST",body:JSON.stringify(Object.fromEntries(f))});me=d.customer;showApp()}catch(x){toast(x.message)}};
-$("registerForm").onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));if(f.password.length<8){toast("পোর্টাল পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে");return}if(f.password!==f.confirmPassword){toast("পোর্টাল পাসওয়ার্ড মিলছে না");return}try{const d=await api("/auth/register",{method:"POST",body:JSON.stringify(f)});me=d.customer;showApp();toast("অ্যাকাউন্ট তৈরি হয়েছে। Hotspot অ্যাকাউন্ট স্বয়ংক্রিয়ভাবে তৈরি হবে।")}catch(x){toast(x.message)}};
+const registerForm=$("registerForm");
+const registerStatus=$("registerStatus");
+const registerSubmit=$("registerSubmit");
+function registerMessage(message,isError=false){registerStatus.textContent=message;registerStatus.style.display="block";registerStatus.style.background=isError?"#fee2e2":"#e0f2fe";registerStatus.style.color=isError?"#991b1b":"#075985";toast(message)}
+registerForm.addEventListener("invalid",event=>{registerMessage("লাল চিহ্নিত/প্রয়োজনীয় ঘরগুলো সঠিকভাবে পূরণ করুন। মোবাইল নম্বর ১১ সংখ্যার এবং পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।",true)},true);
+registerForm.onsubmit=async e=>{
+ e.preventDefault();
+ const f=Object.fromEntries(new FormData(e.target));
+ if(f.password.length<8){registerMessage("পোর্টাল পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।",true);return}
+ if(f.password!==f.confirmPassword){registerMessage("দুইটি পাসওয়ার্ড মিলছে না।",true);return}
+ registerSubmit.disabled=true;registerSubmit.textContent="অ্যাকাউন্ট তৈরি হচ্ছে…";
+ registerMessage("আপনার তথ্য যাচাই করে অ্যাকাউন্ট তৈরি করা হচ্ছে…");
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),20000);
+ try{
+  const d=await api("/auth/register",{method:"POST",body:JSON.stringify(f),signal:controller.signal});
+  me=d.customer;registerMessage("অ্যাকাউন্ট তৈরি হয়েছে।");showApp();
+  toast("অ্যাকাউন্ট তৈরি হয়েছে। Hotspot অ্যাকাউন্ট স্বয়ংক্রিয়ভাবে তৈরি হবে।");
+ }catch(x){
+  const message=x.name==="AbortError"?"সার্ভার থেকে ২০ সেকেন্ডের মধ্যে উত্তর আসেনি। ইন্টারনেট/সার্ভার পরীক্ষা করে আবার চেষ্টা করুন।":(x.message||"নিবন্ধন সম্পন্ন হয়নি। আবার চেষ্টা করুন।");
+  registerMessage("অ্যাকাউন্ট তৈরি হয়নি: "+message,true);
+ }finally{
+  clearTimeout(timeout);registerSubmit.disabled=false;registerSubmit.textContent="অ্যাকাউন্ট তৈরি করুন";
+ }
+};
 $("showRegister").onclick=()=>showAuth("register");$("showLogin").onclick=()=>showAuth("login");
 $("logout").onclick=async()=>{try{await api("/auth/logout",{method:"POST",body:"{}"})}catch{}me=null;showAuth();toast("লগআউট হয়েছে")};
 $("rechargeForm").onsubmit=async e=>{e.preventDefault();const amount=Number(new FormData(e.target).get("amount_taka"));if(!Number.isSafeInteger(amount)||amount<10){toast("সর্বনিম্ন রিচার্জ ১০ টাকা");return}try{const d=await api("/payments/request",{method:"POST",body:JSON.stringify({...Object.fromEntries(new FormData(e.target)),method:$("payMethod").value,amount_taka:amount})});toast("রিচার্জ অনুরোধ জমা হয়েছে; অনুমোদনের অপেক্ষায়");e.target.reset()}catch(x){toast(x.message)}};
