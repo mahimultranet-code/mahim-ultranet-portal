@@ -2,6 +2,13 @@ name: Deploy Mahim UltraNet Worker to STAGING
 
 on:
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Approved staging source branch"
+        required: true
+        type: choice
+        options:
+          - feature/router-readonly-status
 
 permissions:
   contents: read
@@ -10,8 +17,16 @@ jobs:
   deploy-staging:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Enforce staging-only source branch
+        if: ${{ github.event.inputs.source_ref != 'feature/router-readonly-status' }}
+        run: |
+          echo "Only the approved staging feature branch is allowed."
+          exit 1
+
+      - name: Checkout approved staging branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.source_ref }}
 
       - name: Guard staging-only configuration
         working-directory: worker
