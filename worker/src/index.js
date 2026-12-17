@@ -478,7 +478,7 @@ export default {
           return fail("registration_unavailable", 500, cors);
         }
         let hotspotProvisioningStatus = "pending_router_enrollment";
-        const router = await env.DB.prepare("SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1").first();
+        const router = await env.DB.prepare("SELECT id FROM routers WHERE router_key = ? AND enabled = 1 LIMIT 1").bind("mahim-hapac2-main").first();
         if (router) {
           const queued = await queuePendingHotspotProvisioning(env.DB, router.id, customerId);
           if (queued === 1) hotspotProvisioningStatus = "queued_for_router";
