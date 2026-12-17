@@ -222,7 +222,7 @@ export async function handleRouterAgent(request, env, url) {
       const router = await authenticate(request, env.DB);
       if (!router) return response({ ok: false, error: "unauthorized" }, 401);
       const rawJobId = url.searchParams.get("job_id") || "";
-      if (!/^\\d{1,10}$/.test(rawJobId) || Number(rawJobId) < 1) {
+      if (!/^\d{1,10}$/.test(rawJobId) || Number(rawJobId) < 1) {
         return response({ ok: false, error: "valid_job_id_required" }, 400);
       }
       const jobId = Number(rawJobId);
