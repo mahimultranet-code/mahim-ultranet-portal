@@ -49,11 +49,21 @@ function decode64(value) {
 }
 
 async function credentialKey(env) {
-  if (typeof env.HOTSPOT_CREDENTIAL_ENCRYPTION_KEY !== "string") throw new Error("credential_encryption_key_missing");
-  if (!/^[A-Za-z0-9_-]{43}$/.test(env.HOTSPOT_CREDENTIAL_ENCRYPTION_KEY)) {
+  const configured = env.HOTSPOT_CREDENTIAL_ENCRYPTION_KEY;
+  if (typeof configured !== "string") throw new Error("credential_encryption_key_missing");
+
+  let raw;
+  if (/^[A-Za-z0-9_-]{43}$/.test(configured)) {
+    // Keep compatibility with the existing 32-byte Base64URL key format.
+    raw = decode64(configured);
+  } else if (/^[\x21-\x7E]{32}$/.test(configured)) {
+    // Also accept a 32-character printable ASCII secret as its exact 32 key bytes.
+    // Do not trim or normalize it: every character is part of the encryption key.
+    raw = new TextEncoder().encode(configured);
+  } else {
     throw new Error("credential_encryption_key_invalid");
   }
-  const raw = decode64(env.HOTSPOT_CREDENTIAL_ENCRYPTION_KEY);
+
   if (raw.length !== 32) throw new Error("credential_encryption_key_invalid");
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
