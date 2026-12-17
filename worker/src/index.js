@@ -433,8 +433,16 @@ export default {
           const hotspotBytes = crypto.getRandomValues(new Uint8Array(24));
           const hotspotPassword = Array.from(hotspotBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
           encryptedHotspotPassword = await encryptHotspotPassword(env, hotspotPassword);
-        } catch {
-          return fail("hotspot_provisioning_unavailable", 503, cors);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "unknown_encryption_error";
+          const safeReason = reason === "credential_encryption_key_missing"
+            ? "hotspot_key_missing"
+            : reason === "credential_encryption_key_invalid"
+              ? "hotspot_key_invalid"
+              : "hotspot_encryption_failed";
+          // Never log or return the key or customer password.
+          console.error("hotspot_credential_encryption_failed", { reason: safeReason });
+          return fail(safeReason, 503, cors);
         }
         const passwordHash = await hashPassword(password);
         let customer;

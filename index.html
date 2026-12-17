@@ -163,7 +163,12 @@ registerForm.onsubmit=async e=>{
   }else if(x.message==="too_many_attempts"){
    startRegisterCooldown(900);
   }else{
-   const message=x.name==="AbortError"?"সার্ভার থেকে ২০ সেকেন্ডের মধ্যে উত্তর আসেনি। ইন্টারনেট/সার্ভার পরীক্ষা করে আবার চেষ্টা করুন।":(x.message||"নিবন্ধন সম্পন্ন হয়নি। আবার চেষ্টা করুন।");
+   const messages={
+    hotspot_key_missing:"সার্ভারে Hotspot Encryption Secret পাওয়া যায়নি। Admin-কে Production Settings-এ HOTSPOT_CREDENTIAL_ENCRYPTION_KEY যোগ করতে হবে।",
+    hotspot_key_invalid:"Hotspot Encryption Secret-এর ফরম্যাট সঠিক নয়। Admin-কে সংরক্ষিত পুরোনো Key-এর ফরম্যাট যাচাই করতে হবে।",
+    hotspot_encryption_failed:"সার্ভার Hotspot পাসওয়ার্ড নিরাপদে এনক্রিপ্ট করতে পারেনি। Admin-কে Worker Logs পরীক্ষা করতে হবে।"
+   };
+   const message=x.name==="AbortError"?"সার্ভার থেকে ২০ সেকেন্ডের মধ্যে উত্তর আসেনি। ইন্টারনেট/সার্ভার পরীক্ষা করে আবার চেষ্টা করুন।":(messages[x.message]||x.message||"নিবন্ধন সম্পন্ন হয়নি। আবার চেষ্টা করুন।");
    registerMessage("অ্যাকাউন্ট তৈরি হয়নি: "+message,true);
   }
  }finally{
