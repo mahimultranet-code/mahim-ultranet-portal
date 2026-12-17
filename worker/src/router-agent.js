@@ -199,6 +199,22 @@ export async function handleRouterAgent(request, env, url) {
       return response({ ok: true, router_key: routerKey, router_token: plainToken, queued_orders: 0, message: "store_token_securely_once_no_jobs_dispatched" }, 201);
     }
 
+    // Read-only router authentication/status check. This route never leases or mutates jobs.
+    if (url.pathname === "/router/status" && request.method === "GET") {
+      const router = await authenticate(request, env.DB);
+      if (!router) return response({ ok: false, error: "unauthorized" }, 401);
+      const counts = await env.DB.prepare(
+        "SELECT status, COUNT(*) AS count FROM router_jobs WHERE router_id = ? GROUP BY status",
+      ).bind(router.id).all();
+      const jobs = Object.fromEntries((counts.results || []).map((row) => [row.status, Number(row.count)]));
+      return response({
+        ok: true,
+        router_key: router.router_key,
+        jobs,
+        check: "read_only",
+      });
+    }
+
     if (url.pathname === "/router/poll" && request.method === "GET") {
       const router = await authenticate(request, env.DB);
       if (!router) return response({ ok: false, error: "unauthorized" }, 401);
