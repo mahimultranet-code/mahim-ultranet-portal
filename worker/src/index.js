@@ -413,7 +413,7 @@ export default {
         if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
           return fail("invalid_email", 400, cors);
         }
-        if (password.length < 8 || password.length > 128) return fail("weak_password", 400, cors);
+        if (password.length !== 8) return fail("weak_password", 400, cors);
         if (password !== confirmPassword) return fail("password_mismatch", 400, cors);
 
         // Tell existing customers to sign in instead of attempting duplicate registration.
