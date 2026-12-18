@@ -478,7 +478,7 @@ export default {
           return fail("registration_unavailable", 500, cors);
         }
         let hotspotProvisioningStatus = "pending_router_enrollment";
-        const router = await env.DB.prepare("SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1").first();
+        const router = await env.DB.prepare("SELECT id FROM routers WHERE router_key = ? AND enabled = 1 LIMIT 1").bind("mahim-hapac2-main").first();
         if (router) {
           const queued = await queuePendingHotspotProvisioning(env.DB, router.id, customerId);
           if (queued === 1) hotspotProvisioningStatus = "queued_for_router";
@@ -614,9 +614,16 @@ export default {
         let routerJobQueued = false;
         if (orderId && typeof customer.mikrotik_username === "string" &&
             /^[A-Za-z0-9_.@-]{1,64}$/.test(customer.mikrotik_username)) {
-          const router = await env.DB.prepare(
-            "SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1",
-          ).first();
+          // Route package activation to the router already assigned to this
+          // customer's Hotspot provisioning record. Never send a customer's
+          // activation to an unrelated enabled router.
+          const router = pkg.service_type === "hotspot"
+            ? await env.DB.prepare(
+                "SELECT r.id FROM routers r INNER JOIN hotspot_provisioning hp ON hp.router_id = r.id WHERE hp.customer_id = ? AND r.enabled = 1 LIMIT 1",
+              ).bind(customer.id).first()
+            : await env.DB.prepare(
+                "SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1",
+              ).first();
           if (router) {
             const jobType = pkg.service_type === "pppoe" ? "activate_pppoe" : "activate_hotspot";
             const profile = pkg.service_type === "pppoe" ? "Mahim-PPPoE-10M" : "Mahim-Hotspot-5M";

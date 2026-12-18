@@ -200,6 +200,72 @@ export async function handleRouterAgent(request, env, url) {
       return response({ ok: true, router_key: routerKey, router_token: plainToken, queued_orders: 0, message: "store_token_securely_once_no_jobs_dispatched" }, 201);
     }
 
+    // Read-only router authentication/status check. This route never leases or mutates jobs.
+    if (url.pathname === "/router/status" && request.method === "GET") {
+      const router = await authenticate(request, env.DB);
+      if (!router) return response({ ok: false, error: "unauthorized" }, 401);
+      const counts = await env.DB.prepare(
+        "SELECT status, COUNT(*) AS count FROM router_jobs WHERE router_id = ? GROUP BY status",
+      ).bind(router.id).all();
+      const jobs = Object.fromEntries((counts.results || []).map((row) => [row.status, Number(row.count)]));
+      return response({
+        ok: true,
+        router_key: router.router_key,
+        jobs,
+        check: "read_only",
+      });
+    }
+
+    // Explicit one-job provisioning test endpoint. It can only lease a caller-selected
+    // create_user Hotspot activation job; it never leases expiry, disable, PPPoE,
+    // emergency, or any other job type.
+    if (url.pathname === "/router/provision-poll" && request.method === "GET") {
+      const router = await authenticate(request, env.DB);
+      if (!router) return response({ ok: false, error: "unauthorized" }, 401);
+      const rawJobId = url.searchParams.get("job_id") || "";
+      if (!/^\d{1,10}$/.test(rawJobId) || Number(rawJobId) < 1) {
+        return response({ ok: false, error: "valid_job_id_required" }, 400);
+      }
+      const jobId = Number(rawJobId);
+      const candidate = await env.DB.prepare(
+        "SELECT id, payload_json, idempotency_key, attempts FROM router_jobs WHERE id = ? AND router_id = ? AND job_type = 'activate_hotspot' AND status = 'queued' AND attempts < 8 LIMIT 1",
+      ).bind(jobId, router.id).first();
+      if (!candidate) return response({ ok: true, job: null, check: "provision_only" });
+      let payload;
+      try { payload = JSON.parse(candidate.payload_json); } catch {
+        return response({ ok: false, error: "invalid_job_payload" }, 500);
+      }
+      if (payload.create_user !== true || payload.service_type !== "hotspot" ||
+          payload.profile !== "Mahim-Hotspot-5M" ||
+          !Number.isSafeInteger(Number(payload.provisioning_id)) ||
+          typeof payload.username !== "string" ||
+          !/^[0-9]{11}$/.test(payload.username)) {
+        return response({ ok: false, error: "job_not_allowed_for_provision_test" }, 422);
+      }
+      const credential = await env.DB.prepare(
+        "SELECT password_ciphertext, password_iv FROM hotspot_provisioning WHERE customer_id = ? AND router_id = ? AND mikrotik_username = ? AND status = 'queued' LIMIT 1",
+      ).bind(Number(payload.provisioning_id), router.id, payload.username).first();
+      if (!credential || !credential.password_ciphertext || !credential.password_iv) {
+        return response({ ok: false, error: "hotspot_provisioning_credential_missing" }, 409);
+      }
+      payload.password = await decryptHotspotPassword(env, credential.password_ciphertext, credential.password_iv);
+      const leased = await env.DB.prepare(
+        "UPDATE router_jobs SET status = 'leased', attempts = attempts + 1, lease_until = datetime('now', '+90 seconds') WHERE id = ? AND router_id = ? AND job_type = 'activate_hotspot' AND status = 'queued' AND attempts < 8 RETURNING id, attempts",
+      ).bind(jobId, router.id).first();
+      if (!leased) return response({ ok: true, job: null, check: "already_claimed" });
+      return response({
+        ok: true,
+        check: "provision_only",
+        job: {
+          id: Number(leased.id),
+          type: "activate_hotspot",
+          payload,
+          idempotency_key: candidate.idempotency_key,
+          attempt: Number(leased.attempts),
+        },
+      });
+    }
+
     if (url.pathname === "/router/poll" && request.method === "GET") {
       const router = await authenticate(request, env.DB);
       if (!router) return response({ ok: false, error: "unauthorized" }, 401);
