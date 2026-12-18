@@ -185,14 +185,15 @@ export async function handleRouterAgent(request, env, url) {
       }
       const plainToken = token();
       await env.DB.prepare(
-        `INSERT INTO routers (router_key, router_name, routeros_version, token_hash, enabled)
-         VALUES (?, ?, ?, ?, 1)
+        `INSERT INTO routers (name, router_key, router_name, routeros_version, token_hash, enabled)
+         VALUES (?, ?, ?, ?, ?, 1)
          ON CONFLICT(router_key) DO UPDATE SET
+           name = excluded.name,
            router_name = excluded.router_name,
            routeros_version = excluded.routeros_version,
            token_hash = excluded.token_hash,
            enabled = 1`,
-      ).bind(routerKey, routerName, version, await digest(plainToken)).run();
+      ).bind(routerName, routerKey, routerName, version, await digest(plainToken)).run();
       // Enrollment is deliberately side-effect free: do not assign pending customer,
       // emergency, or Hotspot provisioning work to a newly enrolled router.
       // A separate, explicit operator-controlled workflow must authorize job dispatch.
