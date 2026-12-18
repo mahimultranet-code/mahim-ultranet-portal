@@ -5,9 +5,9 @@
 # Requires the existing global variable ultranetRouterToken (43 chars).
 # Never paste or commit the token or the decrypted Hotspot password.
 
-:if ([:len [/system script find where name="MahimUltraNetProvisionJob4Test"]] > 0) do={ :error "Test script already exists; inspect it before replacing"; }
+:if ([:len [/system script find where name="MahimUltraNetProvisionJob4TestV2"]] > 0) do={ :error "Test script already exists; inspect it before replacing"; }
 
-/system script add name=MahimUltraNetProvisionJob4Test policy=read,write,test source={
+/system script add name=MahimUltraNetProvisionJob4TestV2 policy=read,write,test source={
     :global ultranetRouterToken;
     :local api "https://mahim-ultranet-api-v2-staging.mahimultranet.workers.dev";
 
