@@ -34,7 +34,7 @@
     :local hotspotPassword ($payload->"password");
 
     # Strict allow-list: exactly customer/provisioning 5, username 01778899000, Job 4.
-    :if ($jobId != 4 || $jobType != "activate_hotspot" || $provisioningId != 5 || $username != "01778899000" || $serviceType != "hotspot" || $profile != "Mahim-Hotspot-5M" || $createUser != true) do={
+    :if ([:tonum $jobId] != 4 || $jobType != "activate_hotspot" || [:tonum $provisioningId] != 5 || $username != "01778899000" || $serviceType != "hotspot" || $profile != "Mahim-Hotspot-5M" || $createUser != true) do={
         :log error "Mahim UltraNet Job 4 test stopped: payload did not match the allow-list. No user was changed; lease will expire.";
         :error "Unexpected job payload; no RouterOS user was changed";
     }
