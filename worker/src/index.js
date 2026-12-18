@@ -17,7 +17,7 @@ function corsHeaders(request) {
     "access-control-allow-origin": ALLOWED_ORIGIN,
     "access-control-allow-credentials": "true",
     "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "Content-Type, Idempotency-Key, X-Admin-Setup-Secret",
+    "access-control-allow-headers": "Content-Type, Idempotency-Key, X-Admin-Setup-Secret, X-Router-Enroll-Secret",
     "access-control-max-age": "600",
     "vary": "Origin",
   };
