@@ -66,7 +66,7 @@
         :error "Hotspot user verification mismatch; job remains leased until timeout";
     }
 
-    :local ackHeaders {$auth;"Content-Type: application/json"};
+    :local ackHeaders ($auth . ",Content-Type: application/json");
     :local ackBody "{\"status\":\"applied\",\"details\":{\"message\":\"Job 4 isolated Hotspot user provisioned and verified\"}}";
     :local ack [/tool fetch url=($api . "/router/jobs/4/ack") http-method=post http-header-field=$ackHeaders http-data=$ackBody check-certificate=yes output=user as-value];
     :if (($ack->"status") != "finished") do={ :error "User is verified, but acknowledgement failed; inspect DB before retrying"; }
