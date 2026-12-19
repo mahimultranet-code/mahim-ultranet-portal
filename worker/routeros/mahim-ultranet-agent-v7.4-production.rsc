@@ -3,7 +3,7 @@
 :if ([:len [/system script find where name="MahimUltraNetAgent"]] > 0) do={ :error "MahimUltraNetAgent already exists; inspect it before replacing"; }
 /system script add name=MahimUltraNetAgent policy=read,write,test,ftp source={
 :global ultranetApiBase "https://mahim-ultranet-api-v2.mahimultranet.workers.dev";
-:global ultranetRouterToken "REPLACE-WITH-ONE-TIME-ROUTER-TOKEN";
+:global ultranetRouterToken;
 
 :if ([:len $ultranetApiBase] < 20 || [:typeof [:find $ultranetApiBase "REPLACE-"]] != "nil") do={ :error "Production Worker URL is invalid"; }
 :if ([:len $ultranetRouterToken] < 40 || [:typeof [:find $ultranetRouterToken "REPLACE-"]] != "nil") do={ :error "Set router token first"; }
