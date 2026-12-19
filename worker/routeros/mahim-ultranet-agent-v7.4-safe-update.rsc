@@ -94,5 +94,4 @@
 :if (($ackResponse->"ok") != true) do={ :error "Job acknowledgement rejected by API"; }
 
 }
-}
 :put "MahimUltraNetAgent source updated. Scheduler was not changed; do not enable it yet."
