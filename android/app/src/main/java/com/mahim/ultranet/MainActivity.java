@@ -11,7 +11,7 @@ import android.content.Intent;
 import android.net.Uri;
 
 public class MainActivity extends Activity {
-    private static final String HOME = "https://mahimultranet-code.github.io/mahim-ultranet-portal/portal-app.html";
+    private static final String HOME = BuildConfig.PORTAL_URL;
     private WebView web;
 
     @Override public void onCreate(Bundle state) {
