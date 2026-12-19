@@ -201,6 +201,12 @@ export async function handleRouterAgent(request, env, url) {
       return response({ ok: true, router_key: routerKey, router_token: plainToken, queued_orders: 0, message: "store_token_securely_once_no_jobs_dispatched" }, 201);
     }
 
+    if (url.pathname === "/router/status" && request.method === "GET") {
+      const router = await authenticate(request, env.DB);
+      if (!router) return response({ ok: false, error: "unauthorized" }, 401);
+      return response({ ok: true, router_key: router.router_key });
+    }
+
     if (url.pathname === "/router/poll" && request.method === "GET") {
       const router = await authenticate(request, env.DB);
       if (!router) return response({ ok: false, error: "unauthorized" }, 401);
