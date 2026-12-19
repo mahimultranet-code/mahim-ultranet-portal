@@ -16,7 +16,7 @@ function corsHeaders(request) {
   return {
     "access-control-allow-origin": ALLOWED_ORIGIN,
     "access-control-allow-credentials": "true",
-    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
     "access-control-allow-headers": "Content-Type, Idempotency-Key, X-Admin-Setup-Secret, X-Router-Enroll-Secret",
     "access-control-max-age": "600",
     "vary": "Origin",
@@ -191,6 +191,7 @@ export default {
 
     const adminPaymentAction = url.pathname.match(/^\/admin\/payments\/(\d+)\/(approve|reject)$/);
     const adminWalletCreditAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/wallet-credit$/);
+    const adminCustomerDeleteAction = url.pathname.match(/^\/admin\/customers\/(\d+)$/);
     const adminComplaintReply = url.pathname.match(/^\/admin\/complaints\/(\d+)\/reply$/);
     const adminComplaintAllowed = Boolean(adminComplaintReply);
     const adminPackageAction = url.pathname.match(/^\/admin\/packages\/(\d+)$/);
@@ -199,13 +200,13 @@ export default {
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminPackageDispatchAction) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
     const allowOriginlessPublicRead = (origin === null || origin === "null") && request.method === "GET" && url.pathname === "/packages";
     if (origin !== ALLOWED_ORIGIN && !allowOriginlessPublicRead) return fail("origin_not_allowed", 403, cors);
-    if (!["GET", "POST"].includes(request.method)) return fail("method_not_allowed", 405, cors);
+    if (!["GET", "POST", "DELETE"].includes(request.method)) return fail("method_not_allowed", 405, cors);
 
     try {
       if (url.pathname === "/admin/password-recovery" && request.method === "POST") {
@@ -1095,6 +1096,41 @@ export default {
             wallet_balance_total_taka: Number(walletTotal?.total || 0),
           },
         }, 200, cors);
+      }
+
+      if (adminCustomerDeleteAction && request.method === "DELETE") {
+        const admin = await getSessionCustomer(env.DB, request);
+        if (!admin) return fail("unauthorized", 401, cors);
+        if (admin.role !== "admin") return fail("forbidden", 403, cors);
+        const customerId = Number(adminCustomerDeleteAction[1]);
+        if (!Number.isSafeInteger(customerId) || customerId < 1) return fail("invalid_customer_id", 400, cors);
+        if (customerId === Number(admin.id)) return fail("cannot_delete_self", 403, cors);
+        const customer = await env.DB.prepare("SELECT id, name, mobile, role FROM customers WHERE id = ? LIMIT 1").bind(customerId).first();
+        if (!customer || customer.role !== "customer") return fail("customer_not_found", 404, cors);
+        const statements = [
+          env.DB.prepare("DELETE FROM emergency_activation_confirmations WHERE customer_id = ? OR confirmed_by = ? OR request_id IN (SELECT id FROM emergency_requests WHERE customer_id = ?)").bind(customerId, customerId, customerId),
+          env.DB.prepare("DELETE FROM emergency_debt_transactions WHERE customer_id = ? OR payment_id IN (SELECT id FROM payment_requests WHERE customer_id = ?)").bind(customerId, customerId),
+          env.DB.prepare("DELETE FROM emergency_debts WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM emergency_requests WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM customer_packages WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM wallet_transactions WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM payment_requests WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM complaints WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM password_reset_requests WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM admin_logs WHERE admin_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM sessions WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM hotspot_provisioning WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM wallets WHERE customer_id = ?").bind(customerId),
+          env.DB.prepare("DELETE FROM customers WHERE id = ? AND role = 'customer'").bind(customerId),
+          env.DB.prepare("INSERT INTO admin_logs (admin_id, action, details) VALUES (?, 'customer_deleted', ?)").bind(admin.id, JSON.stringify({ customer_id: customerId, name: customer.name, mobile: customer.mobile })),
+        ];
+        try {
+          await env.DB.batch(statements);
+        } catch (error) {
+          console.error("admin_customer_delete_failed", { customer_id: customerId, error_name: error instanceof Error ? error.name : "UnknownError" });
+          return fail("customer_delete_failed_check_dependencies", 409, cors);
+        }
+        return json({ ok: true, deleted_customer_id: customerId }, 200, cors);
       }
 
       if (url.pathname === "/admin/customers" && request.method === "GET") {
