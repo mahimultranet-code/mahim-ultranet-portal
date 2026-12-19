@@ -12,16 +12,18 @@ This folder contains a login-page template. It is not installed on the live hAP 
 
 ## Exact unauthenticated portal hosts
 
-The customer portal currently loads from GitHub Pages and calls the staging Worker API. If testing this template on a dedicated lab Hotspot, allow only these hosts in the Hotspot Walled Garden:
+The customer portal and admin portal are both static pages on the same GitHub Pages hostname. The customer page is `/mahim-ultranet-portal/portal-app.html`; the admin page is `/mahim-ultranet-portal/admin-portal.html`. Both call the production Worker API. For a dedicated lab Hotspot test, allow only these exact hosts in the Hotspot Walled Garden (these entries do not install themselves on the live router):
 
 ```routeros
 /ip hotspot walled-garden
 add action=allow dst-host=mahimultranet-code.github.io comment="Mahim UltraNet customer portal"
 /ip hotspot walled-garden
-add action=allow dst-host=mahim-ultranet-api-v2-staging.mahimultranet.workers.dev comment="Mahim UltraNet staging API"
+add action=allow dst-host=mahim-ultranet-api-v2.mahimultranet.workers.dev comment="Mahim UltraNet staging API"
 ```
 
-Do not allow `github.com`, all of `github.io`, all of `workers.dev`, or arbitrary HTTPS destinations before authentication. APK downloads should happen after customer authentication.
+Do not allow `github.com`, all of `github.io`, all of `workers.dev`, or arbitrary HTTPS destinations before authentication. The single GitHub Pages hostname serves both customer and admin pages; API authentication and admin authorization remain enforced by the Worker. APK downloads should happen after customer authentication.
+
+Static GitHub Pages hosting has no hosting charge on the public repository setup; the Cloudflare Worker/D1 API remains subject to applicable free-plan usage limits. Allowing these hosts makes the portal reachable before Hotspot login, but does not itself activate a package or create a RouterOS Hotspot user. Package activation still requires a correctly mapped customer, a working router agent, and successful RouterOS acknowledgement.
 
 ## Lab install checklist
 
