@@ -7,6 +7,7 @@ function response(data, status = 200) {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
+      ...(status === 401 ? { "www-authenticate": 'Bearer realm="Mahim UltraNet Router API"' } : {}),
     },
   });
 }
