@@ -215,6 +215,35 @@ export async function handleRouterAgent(request, env, url) {
       await env.DB.prepare(
         "UPDATE router_jobs SET status = 'failed', completed_at = CURRENT_TIMESTAMP WHERE router_id = ? AND status = 'leased' AND attempts >= 8 AND lease_until < datetime('now')",
       ).bind(router.id).run();
+      // Queue expired customer packages for RouterOS disablement during the regular poll.
+      // The poll scheduler is the only recurring worker in this deployment.
+      const expiredPackages = await env.DB.prepare(
+        `SELECT cp.id, cp.service_type, c.mikrotik_username
+         FROM customer_packages cp
+         JOIN customers c ON c.id = cp.customer_id
+         WHERE cp.router_id = ? AND cp.status = 'active'
+           AND cp.expires_at IS NOT NULL AND cp.expires_at <= ?
+         ORDER BY cp.id ASC LIMIT 100`,
+      ).bind(router.id, now).all();
+      for (const item of expiredPackages.results || []) {
+        const username = typeof item.mikrotik_username === "string" ? item.mikrotik_username : "";
+        if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(username) ||
+            !["hotspot", "pppoe"].includes(item.service_type)) continue;
+        const idempotencyKey = "expire:package:" + item.id;
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, 'disable_access', ?, ?)",
+        ).bind(router.id, JSON.stringify({
+          customer_package_id: Number(item.id),
+          username,
+          service_type: item.service_type,
+        }), idempotencyKey).run();
+        await env.DB.prepare(
+          `UPDATE customer_packages SET status = 'expiring'
+           WHERE id = ? AND router_id = ? AND status = 'active'
+             AND EXISTS (SELECT 1 FROM router_jobs WHERE idempotency_key = ? AND router_id = ? AND status IN ('queued', 'leased', 'applied'))`,
+        ).bind(Number(item.id), router.id, idempotencyKey, router.id).run();
+      }
+
       const job = await env.DB.prepare(
         `UPDATE router_jobs
          SET status = 'leased', attempts = attempts + 1,
