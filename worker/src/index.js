@@ -506,9 +506,39 @@ export default {
           "SELECT id, name, mobile, email, role, is_verified, mikrotik_username, password_hash FROM customers WHERE mobile = ? LIMIT 1",
         ).bind(mobile).first();
         if (!row) return fail("mobile_not_registered", 401, cors);
-        if (!(await verifyPassword(password, row.password_hash))) {
-          return fail("wrong_password", 401, cors);
+
+        // Account-wide failed-login lock: 5 wrong passwords trigger a 15-minute lock.
+        const loginLockKey = await sha256("login-account|" + mobile);
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        const lockWindow = 15 * 60;
+        const lockRow = await env.DB.prepare(
+          "SELECT window_started_at, attempts FROM rate_limits WHERE rate_key = ? LIMIT 1",
+        ).bind(loginLockKey).first();
+        const lockStarted = Number(lockRow?.window_started_at || 0);
+        const lockAttempts = Number(lockRow?.attempts || 0);
+        const lockRemaining = lockStarted + lockWindow - nowSeconds;
+        if (lockAttempts >= 5 && lockRemaining > 0) {
+          return json({ ok: false, error: "account_locked", retry_after_seconds: lockRemaining }, 423, cors);
         }
+        if (!(await verifyPassword(password, row.password_hash))) {
+          await env.DB.prepare(
+            `INSERT INTO rate_limits (rate_key, window_started_at, attempts)
+             VALUES (?, ?, 1)
+             ON CONFLICT(rate_key) DO UPDATE SET
+               attempts = CASE WHEN window_started_at <= ? THEN 1 ELSE attempts + 1 END,
+               window_started_at = CASE WHEN window_started_at <= ? THEN ? ELSE window_started_at END`,
+          ).bind(loginLockKey, nowSeconds, nowSeconds - lockWindow, nowSeconds - lockWindow, nowSeconds).run();
+          const updatedLock = await env.DB.prepare(
+            "SELECT window_started_at, attempts FROM rate_limits WHERE rate_key = ? LIMIT 1",
+          ).bind(loginLockKey).first();
+          const attempts = Number(updatedLock?.attempts || 0);
+          const retryAfter = Math.max(0, Number(updatedLock?.window_started_at || nowSeconds) + lockWindow - nowSeconds);
+          if (attempts >= 5) {
+            return json({ ok: false, error: "account_locked", retry_after_seconds: retryAfter }, 423, cors);
+          }
+          return json({ ok: false, error: "wrong_password", attempts_remaining: 5 - attempts }, 401, cors);
+        }
+        await env.DB.prepare("DELETE FROM rate_limits WHERE rate_key = ?").bind(loginLockKey).run();
         const token = await createSession(env.DB, row.id);
         return json({ ok: true, customer: publicCustomer(row) }, 200, {
           ...cors,
