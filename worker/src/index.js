@@ -498,52 +498,23 @@ export default {
         const body = await readJson(request);
         const mobile = typeof body.mobile === "string" ? body.mobile.trim() : "";
         const password = typeof body.password === "string" ? body.password : "";
-        if (!/^01[3-9]\d{8}$/.test(mobile) || password.length < 1 || password.length > 128) {
-          return fail("invalid_credentials", 401, cors);
-        }
+        if (!/^01[3-9]\d{8}$/.test(mobile) || password.length < 1 || password.length > 128) return fail("invalid_credentials", 401, cors);
         if (!(await rateLimit(env.DB, request, "login", mobile))) return fail("too_many_attempts", 429, cors);
-        const row = await env.DB.prepare(
-          "SELECT id, name, mobile, email, role, is_verified, mikrotik_username, password_hash FROM customers WHERE mobile = ? LIMIT 1",
-        ).bind(mobile).first();
-        if (!row) return fail("mobile_not_registered", 401, cors);
-
-        // Account-wide failed-login lock: 5 wrong passwords trigger a 15-minute lock.
-        const loginLockKey = await sha256("login-account|" + mobile);
-        const nowSeconds = Math.floor(Date.now() / 1000);
-        const lockWindow = 15 * 60;
-        const lockRow = await env.DB.prepare(
-          "SELECT window_started_at, attempts FROM rate_limits WHERE rate_key = ? LIMIT 1",
-        ).bind(loginLockKey).first();
-        const lockStarted = Number(lockRow?.window_started_at || 0);
-        const lockAttempts = Number(lockRow?.attempts || 0);
-        const lockRemaining = lockStarted + lockWindow - nowSeconds;
-        if (lockAttempts >= 5 && lockRemaining > 0) {
-          return json({ ok: false, error: "account_locked", retry_after_seconds: lockRemaining }, 423, cors);
+        const key = await sha256("login-account|" + mobile);
+        const prior = await env.DB.prepare("SELECT attempts FROM rate_limits WHERE rate_key = ? LIMIT 1").bind(key).first();
+        if (Number(prior?.attempts || 0) >= 5) return json({ ok: false, error: "account_locked" }, 423, cors);
+        const row = await env.DB.prepare("SELECT id, name, mobile, email, role, is_verified, mikrotik_username, password_hash FROM customers WHERE mobile = ? LIMIT 1").bind(mobile).first();
+        if (!row || !(await verifyPassword(password, row.password_hash))) {
+          const now = Math.floor(Date.now() / 1000);
+          await env.DB.prepare("INSERT INTO rate_limits (rate_key, window_started_at, attempts) VALUES (?, ?, 1) ON CONFLICT(rate_key) DO UPDATE SET attempts = attempts + 1").bind(key, now).run();
+          const current = await env.DB.prepare("SELECT attempts FROM rate_limits WHERE rate_key = ? LIMIT 1").bind(key).first();
+          const attempts = Number(current?.attempts || 0);
+          if (attempts >= 5) return json({ ok: false, error: "account_locked" }, 423, cors);
+          return json({ ok: false, error: row ? "wrong_password" : "mobile_not_registered", attempts_remaining: 5 - attempts, wait_seconds: 5 }, 401, cors);
         }
-        if (!(await verifyPassword(password, row.password_hash))) {
-          await env.DB.prepare(
-            `INSERT INTO rate_limits (rate_key, window_started_at, attempts)
-             VALUES (?, ?, 1)
-             ON CONFLICT(rate_key) DO UPDATE SET
-               attempts = CASE WHEN window_started_at <= ? THEN 1 ELSE attempts + 1 END,
-               window_started_at = CASE WHEN window_started_at <= ? THEN ? ELSE window_started_at END`,
-          ).bind(loginLockKey, nowSeconds, nowSeconds - lockWindow, nowSeconds - lockWindow, nowSeconds).run();
-          const updatedLock = await env.DB.prepare(
-            "SELECT window_started_at, attempts FROM rate_limits WHERE rate_key = ? LIMIT 1",
-          ).bind(loginLockKey).first();
-          const attempts = Number(updatedLock?.attempts || 0);
-          const retryAfter = Math.max(0, Number(updatedLock?.window_started_at || nowSeconds) + lockWindow - nowSeconds);
-          if (attempts >= 5) {
-            return json({ ok: false, error: "account_locked", retry_after_seconds: retryAfter }, 423, cors);
-          }
-          return json({ ok: false, error: "wrong_password", attempts_remaining: 5 - attempts }, 401, cors);
-        }
-        await env.DB.prepare("DELETE FROM rate_limits WHERE rate_key = ?").bind(loginLockKey).run();
+        await env.DB.prepare("DELETE FROM rate_limits WHERE rate_key = ?").bind(key).run();
         const token = await createSession(env.DB, row.id);
-        return json({ ok: true, customer: publicCustomer(row) }, 200, {
-          ...cors,
-          "set-cookie": sessionCookie(token),
-        });
+        return json({ ok: true, customer: publicCustomer(row) }, 200, { ...cors, "set-cookie": sessionCookie(token) });
       }
 
       if (url.pathname === "/auth/me" && request.method === "GET") {
@@ -1162,6 +1133,22 @@ export default {
           return fail("customer_delete_failed_check_dependencies", 409, cors);
         }
         return json({ ok: true, deleted_customer_id: customerId }, 200, cors);
+      }
+
+      const unlockLoginMatch = url.pathname.match(/^\/admin\/customers\/(\d+)\/unlock-login$/);
+      if (unlockLoginMatch && request.method === "POST") {
+        const admin = await getSessionCustomer(env.DB, request);
+        if (!admin) return fail("unauthorized", 401, cors);
+        if (admin.role !== "admin") return fail("forbidden", 403, cors);
+        const id = Number(unlockLoginMatch[1]);
+        const customer = await env.DB.prepare("SELECT id, mobile FROM customers WHERE id = ? AND role = 'customer' LIMIT 1").bind(id).first();
+        if (!customer) return fail("customer_not_found", 404, cors);
+        const key = await sha256("login-account|" + customer.mobile);
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM rate_limits WHERE rate_key = ?").bind(key),
+          env.DB.prepare("INSERT INTO admin_logs (admin_id, action, details) VALUES (?, 'customer_login_unlocked', ?)").bind(admin.id, "customer_id=" + id)
+        ]);
+        return json({ ok: true, customer_id: id }, 200, cors);
       }
 
       if (url.pathname === "/admin/customers" && request.method === "GET") {
