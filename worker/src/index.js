@@ -505,8 +505,9 @@ export default {
         const row = await env.DB.prepare(
           "SELECT id, name, mobile, email, role, is_verified, mikrotik_username, password_hash FROM customers WHERE mobile = ? LIMIT 1",
         ).bind(mobile).first();
-        if (!row || !(await verifyPassword(password, row.password_hash))) {
-          return fail("invalid_credentials", 401, cors);
+        if (!row) return fail("mobile_not_registered", 401, cors);
+        if (!(await verifyPassword(password, row.password_hash))) {
+          return fail("wrong_password", 401, cors);
         }
         const token = await createSession(env.DB, row.id);
         return json({ ok: true, customer: publicCustomer(row) }, 200, {
