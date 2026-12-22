@@ -1,3 +1,4 @@
+// Customer APK build pipeline trigger; app configuration unchanged.
 plugins { id 'com.android.application' }
 android {
     namespace 'com.mahim.ultranet'
@@ -15,13 +16,13 @@ android {
         customer {
             dimension 'portal'
             resValue 'string', 'app_name', 'Mahim UltraNet'
-            buildConfigField 'String', 'PORTAL_URL', '"https://mahimultranet-code.github.io/mahim-ultranet-portal/portal-app.html"'
+            buildConfigField 'String', 'PORTAL_URL', '\"https://mahimultranet-code.github.io/mahim-ultranet-portal/portal-app.html\"'
         }
         admin {
             dimension 'portal'
             applicationIdSuffix '.admin'
             resValue 'string', 'app_name', 'Mahim UltraNet Admin'
-            buildConfigField 'String', 'PORTAL_URL', '"https://mahimultranet-code.github.io/mahim-ultranet-portal/admin-portal.html"'
+            buildConfigField 'String', 'PORTAL_URL', '\"https://mahimultranet-code.github.io/mahim-ultranet-portal/admin-portal.html\"'
         }
     }
 }
