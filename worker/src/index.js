@@ -200,7 +200,7 @@ export default {
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
@@ -1069,6 +1069,22 @@ export default {
         ]);
         if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) return fail("reset_request_not_pending_or_not_found", 409, cors);
         return json({ ok: true, reset_request_id: resetId, status: "resolved", sessions_revoked: true, message: "share_the_new_password_with_customer_securely" }, 200, cors);
+      }
+
+      if (url.pathname === "/admin/routers" && request.method === "GET") {
+        const admin = await getSessionCustomer(env.DB, request);
+        if (!admin) return fail("unauthorized", 401, cors);
+        if (admin.role !== "admin") return fail("forbidden", 403, cors);
+        const result = await env.DB.prepare(
+          `SELECT r.id, r.router_key, r.router_name, r.routeros_version, r.enabled,
+             r.last_seen_at,
+             (SELECT COUNT(*) FROM router_jobs j WHERE j.router_id = r.id AND j.status = 'queued') AS queued_jobs,
+             (SELECT COUNT(*) FROM router_jobs j WHERE j.router_id = r.id AND j.status = 'leased') AS leased_jobs,
+             (SELECT COUNT(*) FROM router_jobs j WHERE j.router_id = r.id AND j.status = 'applied') AS applied_jobs,
+             (SELECT COUNT(*) FROM router_jobs j WHERE j.router_id = r.id AND j.status = 'failed') AS failed_jobs
+           FROM routers r ORDER BY r.id DESC LIMIT 50`,
+        ).all();
+        return json({ ok: true, routers: result.results || [] }, 200, cors);
       }
 
       if (url.pathname === "/admin/dashboard" && request.method === "GET") {
