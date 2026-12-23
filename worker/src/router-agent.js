@@ -159,6 +159,10 @@ export async function queuePendingPackageActivations(db, routerId) {
      JOIN customers c ON c.id = cp.customer_id
      JOIN packages p ON p.id = cp.package_id
      WHERE cp.status = 'pending' AND cp.router_id IS NULL
+       AND (cp.service_type <> 'hotspot' OR NOT EXISTS (
+         SELECT 1 FROM hotspot_provisioning hp
+         WHERE hp.customer_id = cp.customer_id AND hp.status IN ('pending', 'queued', 'failed')
+       ))
      ORDER BY cp.id ASC LIMIT 100`,
   ).all();
   let queued = 0;
