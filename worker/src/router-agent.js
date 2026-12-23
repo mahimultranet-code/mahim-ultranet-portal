@@ -214,6 +214,29 @@ export async function handleRouterAgent(request, env, url) {
       return response({ ok: true, router_key: routerKey, router_token: plainToken, queued_orders: 0, message: "store_token_securely_once_no_jobs_dispatched" }, 201);
     }
 
+    if (url.pathname === "/router/diagnostic" && request.method === "GET") {
+      // Temporary safe diagnostic: never return or log the supplied token or stored hash.
+      const authorization = request.headers.get("Authorization") || "";
+      const hasBearer = authorization.startsWith(TOKEN_PREFIX);
+      const raw = hasBearer ? authorization.slice(TOKEN_PREFIX.length) : "";
+      const tokenFormatValid = /^[A-Za-z0-9_-]{40,64}$/.test(raw);
+      const stored = await env.DB.prepare(
+        "SELECT enabled, token_hash FROM routers WHERE router_key = ? LIMIT 1",
+      ).bind("mahim-ultranet-main").first();
+      const storedHashValid = typeof stored?.token_hash === "string" && /^[a-f0-9]{64}$/i.test(stored.token_hash);
+      const tokenMatches = Boolean(tokenFormatValid && storedHashValid && safeEqual(await digest(raw), stored.token_hash.toLowerCase()));
+      return response({
+        ok: true,
+        auth_header_present: authorization.length > 0,
+        bearer_prefix_valid: hasBearer,
+        token_format_valid: tokenFormatValid,
+        router_found: Boolean(stored),
+        router_enabled: stored ? Number(stored.enabled) === 1 : false,
+        stored_hash_valid: storedHashValid,
+        token_matches: tokenMatches,
+      });
+    }
+
     if (url.pathname === "/router/status" && request.method === "GET") {
       const router = await authenticate(request, env.DB);
       if (!router) return response({ ok: false, error: "unauthorized" }, 401);
