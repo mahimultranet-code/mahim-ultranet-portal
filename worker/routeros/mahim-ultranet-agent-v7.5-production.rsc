@@ -9,7 +9,8 @@
 :if ([:typeof $ultranetRouterToken] != "str" || [:len $ultranetRouterToken] < 40) do={ :error "Router token missing; run MahimUltraNetTokenInit first"; }
 
 :local mahimAuthHeader ("Authorization: Bearer " . $ultranetRouterToken);
-:local pollResult [/tool fetch url=($ultranetApiBase . "/router/poll") http-method=get http-header-field=$mahimAuthHeader check-certificate=yes output=user as-value];
+:local pollHeaders {$mahimAuthHeader};
+:local pollResult [/tool fetch url=($ultranetApiBase . "/router/poll") http-method=get http-header-field=$pollHeaders check-certificate=yes output=user as-value];
 :if (($pollResult->"status") != "finished") do={ :error "Router job poll failed"; }
 
 :local response [:deserialize from=json value=($pollResult->"data")];
