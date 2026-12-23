@@ -12,10 +12,10 @@ Tokens are stored as SHA-256 hashes. Poll and acknowledgement require TLS plus t
 
 ## First-time Hotspot signup provisioning
 
-- New customer signup requires a separate Hotspot password (10–64 characters); the portal login password remains separate.
+- Hotspot username is the 10-digit mobile number without its leading zero; Hotspot password is the same value by operator request. This is intentionally weaker than a unique password. The portal login password remains separate.
 - The RouterOS username is set to the customer's mobile number. If that username is already mapped, the system uses a unique `mu<customer-id>` fallback and returns it in the customer profile.
 - Hotspot passwords are encrypted with AES-256-GCM before being stored in D1. Configure Worker secret `HOTSPOT_CREDENTIAL_ENCRYPTION_KEY` as base64url for exactly 32 random bytes. Never place the key in Git or send it to the browser.
-- When a router is enrolled, a `create_user` provisioning payload is queued. The Worker decrypts the password only for the authenticated router's HTTPS poll response. The RouterOS agent creates the user with the approved `Mahim-Hotspot-5M` profile and a customer-specific ownership comment.
+- On each authenticated router poll, pending Hotspot provisioning and wallet-paid package orders are automatically assigned and queued; a separate admin dispatch is not required. The Worker decrypts the password only for the authenticated router HTTPS poll response. The RouterOS agent creates the user with the approved `Mahim-Hotspot-5M` profile and a customer-specific ownership comment.
 - Provisioning is idempotent: a retry only reuses an existing username when its ownership comment matches the same portal customer. A conflicting existing username fails closed.
 - After a successful RouterOS ACK, D1 marks the Hotspot account active and clears the encrypted password and IV. A failed job never grants access.
 - If no router is enrolled, provisioning remains pending and is queued after a router enrolls. If the profile is missing or a username conflicts, an administrator must resolve the issue; no existing user is overwritten.
