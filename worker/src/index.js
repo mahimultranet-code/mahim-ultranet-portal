@@ -468,7 +468,7 @@ export default {
           ).bind(mikrotikUsername, customerId, mobile).run();
           if (Number(usernameUpdate.meta?.changes || 0) !== 1) throw new Error("username_update_failed");
         } catch {
-          await env.DB.prepare("DELETE FROM customers WHERE id = ?").bind(customerId).run();
+          // Preserve the customer record; report the username conflict without deleting account data.
           return fail("registration_unavailable", 409, cors);
         }
         try {
