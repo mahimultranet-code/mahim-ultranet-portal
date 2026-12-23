@@ -84,15 +84,27 @@ async function decryptHotspotPassword(env, ciphertext, iv) {
 
 export async function queuePendingHotspotProvisioning(db, routerId, customerId = null) {
   const rows = await db.prepare(
-    `SELECT customer_id, mikrotik_username FROM hotspot_provisioning
-     WHERE status = 'pending' AND (? IS NULL OR customer_id = ?)
-     ORDER BY customer_id ASC LIMIT 100`,
+    `SELECT hp.customer_id, c.mobile
+     FROM hotspot_provisioning hp
+     JOIN customers c ON c.id = hp.customer_id
+     WHERE hp.status = 'pending' AND (? IS NULL OR hp.customer_id = ?)
+     ORDER BY hp.customer_id ASC LIMIT 100`,
   ).bind(customerId, customerId).all();
   let queued = 0;
   for (const row of rows.results || []) {
+    // Always derive the RouterOS username from the authoritative 11-digit
+    // customer mobile string, never from a potentially stale provisioning field.
+    const username = typeof row.mobile === "string" ? row.mobile.trim() : "";
+    if (!/^01[3-9]\\d{8}$/.test(username)) continue;
+    await db.prepare(
+      "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ?"
+    ).bind(username, row.customer_id, username).run();
+    await db.prepare(
+      "UPDATE hotspot_provisioning SET mikrotik_username = ? WHERE customer_id = ? AND status = 'pending'"
+    ).bind(username, row.customer_id).run();
     const payload = JSON.stringify({
       provisioning_id: Number(row.customer_id),
-      username: row.mikrotik_username,
+      username,
       service_type: "hotspot",
       profile: "Mahim-Hotspot-5M",
       create_user: true,
