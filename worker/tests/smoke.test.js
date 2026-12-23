@@ -186,7 +186,7 @@ test("hotspot provisioning recovers an existing queued idempotent router job", a
       return {
         bind(...values) {
           return {
-            all: async () => ({ results: [{ customer_id: 41, mikrotik_username: "customer41" }] }),
+            all: async () => ({ results: [{ customer_id: 41, mobile: "01700000041" }] }),
             first: async () => ({ router_id: 9, status: "queued" }),
             run: async () => {
               if (sql.startsWith("UPDATE hotspot_provisioning")) updates.push({ sql, values });
@@ -212,7 +212,7 @@ test("hotspot provisioning reconciles an already-applied router job and erases i
       return {
         bind(...values) {
           return {
-            all: async () => ({ results: [{ customer_id: 42, mikrotik_username: "customer42" }] }),
+            all: async () => ({ results: [{ customer_id: 42, mobile: "01700000042" }] }),
             first: async () => ({ router_id: 9, status: "applied" }),
             run: async () => {
               if (sql.startsWith("UPDATE hotspot_provisioning")) updates.push({ sql, values });
