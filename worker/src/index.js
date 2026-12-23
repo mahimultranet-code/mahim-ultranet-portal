@@ -620,8 +620,21 @@ export default {
         }
         const orderId = Number(results?.[2]?.meta?.last_row_id || 0);
         let routerJobQueued = false;
-        if (orderId && typeof customer.mikrotik_username === "string" &&
-            /^[A-Za-z0-9_.@-]{1,64}$/.test(customer.mikrotik_username)) {
+        let activationUsername = typeof customer.mikrotik_username === "string"
+          ? customer.mikrotik_username.trim()
+          : "";
+        if (pkg.service_type === "hotspot") {
+          const mobile = typeof customer.mobile === "string" ? customer.mobile.trim() : "";
+          if (/^01[3-9]\\d{8}$/.test(mobile)) {
+            activationUsername = mobile.replace(/^0/, "");
+            await env.DB.prepare(
+              "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND role = 'customer'",
+            ).bind(activationUsername, customer.id).run();
+          } else {
+            activationUsername = "";
+          }
+        }
+        if (orderId && /^[A-Za-z0-9_.@-]{1,64}$/.test(activationUsername)) {
           const router = await env.DB.prepare(
             "SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1",
           ).first();
@@ -630,7 +643,7 @@ export default {
             const profile = pkg.service_type === "pppoe" ? "Mahim-PPPoE-10M" : "Mahim-Hotspot-5M";
             const payload = JSON.stringify({
               customer_package_id: orderId,
-              username: customer.mikrotik_username,
+              username: activationUsername,
               service_type: pkg.service_type,
               profile,
               speed_mbps: Number(pkg.speed_mbps),
