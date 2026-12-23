@@ -231,7 +231,7 @@ export async function handleRouterAgent(request, env, url) {
       // Queue expired customer packages for RouterOS disablement during the regular poll.
       // The poll scheduler is the only recurring worker in this deployment.
       const expiredPackages = await env.DB.prepare(
-        `SELECT cp.id, cp.service_type, c.mikrotik_username
+        `SELECT cp.id, cp.service_type, c.mikrotik_username, c.mobile
          FROM customer_packages cp
          JOIN customers c ON c.id = cp.customer_id
          WHERE cp.router_id = ? AND cp.status = 'active'
@@ -239,7 +239,8 @@ export async function handleRouterAgent(request, env, url) {
          ORDER BY cp.id ASC LIMIT 100`,
       ).bind(router.id, now).all();
       for (const item of expiredPackages.results || []) {
-        const username = typeof item.mikrotik_username === "string" ? item.mikrotik_username : "";
+        let username = typeof item.mikrotik_username === "string" ? item.mikrotik_username : "";
+        if (item.service_type === "hotspot" && /^01[3-9]\d{8}$/.test(item.mobile || "")) username = item.mobile.replace(/^0/, "");
         if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(username) ||
             !["hotspot", "pppoe"].includes(item.service_type)) continue;
         const idempotencyKey = "expire:package:" + item.id;
