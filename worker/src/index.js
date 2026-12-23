@@ -460,8 +460,8 @@ export default {
         if (!Number.isSafeInteger(customerId) || customerId < 1) {
           return fail("registration_unavailable", 500, cors);
         }
-        // Keep the complete 11-digit mobile (including the leading 0) as the Hotspot username.
-        const mikrotikUsername = mobile;
+        // Portal keeps the 11-digit mobile; RouterOS Hotspot username omits its leading zero.
+        const mikrotikUsername = mobile.replace(/^0/, "");
         try {
           const usernameUpdate = await env.DB.prepare(
             "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ?",
@@ -1222,13 +1222,14 @@ export default {
         const customerId = Number(adminRouterUsernameAction[1]);
         if (!Number.isSafeInteger(customerId) || customerId < 1) return fail("invalid_customer_id", 400, cors);
         const body = await readJson(request);
-        const username = typeof body.mikrotik_username === "string" ? body.mikrotik_username.trim() : "";
-        if (!/^01[3-9]\d{8}$/.test(username)) return fail("invalid_mikrotik_username", 400, cors);
+        const suppliedUsername = typeof body.mikrotik_username === "string" ? body.mikrotik_username.trim() : "";
+        if (!/^01[3-9]\d{8}$/.test(suppliedUsername)) return fail("invalid_mikrotik_username", 400, cors);
         const targetCustomer = await env.DB.prepare(
           "SELECT id, mobile FROM customers WHERE id = ? AND role = 'customer' LIMIT 1",
         ).bind(customerId).first();
         if (!targetCustomer) return fail("customer_not_found", 404, cors);
-        if (username !== targetCustomer.mobile) return fail("mikrotik_username_must_match_mobile", 400, cors);
+        if (suppliedUsername !== targetCustomer.mobile) return fail("mikrotik_username_must_match_mobile", 400, cors);
+        const username = targetCustomer.mobile.replace(/^0/, "");
         const duplicate = await env.DB.prepare(
           "SELECT id FROM customers WHERE mikrotik_username = ? AND id <> ? LIMIT 1",
         ).bind(username, customerId).first();
