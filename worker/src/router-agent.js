@@ -92,13 +92,14 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
   ).bind(customerId, customerId).all();
   let queued = 0;
   for (const row of rows.results || []) {
-    // Always derive the RouterOS username from the authoritative 11-digit
-    // customer mobile string, never from a potentially stale provisioning field.
-    const username = typeof row.mobile === "string" ? row.mobile.trim() : "";
-    if (!/^01[3-9]\d{8}$/.test(username)) continue;
+    // RouterOS Hotspot uses the 10-digit mobile without its leading zero.
+    // Keep the portal customer.mobile unchanged at 11 digits.
+    const mobile = typeof row.mobile === "string" ? row.mobile.trim() : "";
+    if (!/^01[3-9]\d{8}$/.test(mobile)) continue;
+    const username = mobile.replace(/^0/, "");
     await db.prepare(
       "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ?"
-    ).bind(username, row.customer_id, username).run();
+    ).bind(username, row.customer_id, mobile).run();
     await db.prepare(
       "UPDATE hotspot_provisioning SET mikrotik_username = ? WHERE customer_id = ? AND status = 'pending'"
     ).bind(username, row.customer_id).run();
