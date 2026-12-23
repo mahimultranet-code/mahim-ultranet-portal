@@ -883,7 +883,7 @@ export default {
         }
         const order = await env.DB.prepare(
           `SELECT cp.id, cp.customer_id, cp.service_type, cp.speed_mbps, cp.status, cp.router_id,
-                  c.mikrotik_username, p.duration_minutes
+                  c.mikrotik_username, c.mobile, p.duration_minutes
            FROM customer_packages cp
            JOIN customers c ON c.id = cp.customer_id
            JOIN packages p ON p.id = cp.package_id
@@ -892,7 +892,16 @@ export default {
         if (!order) return fail("package_order_not_found", 404, cors);
         if (order.status !== "pending") return fail("package_order_not_pending", 409, cors);
         if (order.router_id !== null && order.router_id !== undefined) return fail("package_order_already_assigned", 409, cors);
-        const username = typeof order.mikrotik_username === "string" ? order.mikrotik_username.trim() : "";
+        let username = typeof order.mikrotik_username === "string" ? order.mikrotik_username.trim() : "";
+        if (order.service_type === "hotspot") {
+          const mobile = typeof order.mobile === "string" ? order.mobile.trim() : "";
+          if (!/^01[3-9]\d{8}$/.test(mobile)) return fail("customer_mobile_invalid", 409, cors);
+          username = mobile.replace(/^0/, "");
+          const normalized = await env.DB.prepare(
+            "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ? AND role = 'customer'"
+          ).bind(username, order.customer_id, mobile).run();
+          if (Number(normalized.meta?.changes || 0) !== 1) return fail("customer_mikrotik_username_update_failed", 409, cors);
+        }
         if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(username)) return fail("customer_mikrotik_username_required", 409, cors);
         if (!["hotspot", "pppoe"].includes(order.service_type) ||
             !Number.isSafeInteger(Number(order.duration_minutes)) || Number(order.duration_minutes) < 1 ||
@@ -1009,14 +1018,16 @@ export default {
           ]);
           if (Number(results?.[0]?.meta?.changes || 0) !== 1) return fail("request_not_pending_or_not_eligible_or_debt_exists", 409, cors);
           const emergency = await env.DB.prepare(
-            "SELECT e.customer_id, c.mikrotik_username FROM emergency_requests e JOIN customers c ON c.id = e.customer_id WHERE e.id = ? LIMIT 1",
+            "SELECT e.customer_id, c.mikrotik_username, c.mobile FROM emergency_requests e JOIN customers c ON c.id = e.customer_id WHERE e.id = ? LIMIT 1",
           ).bind(requestId).first();
           const router = await env.DB.prepare("SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1").first();
           let queued = false;
-          if (router && /^[A-Za-z0-9_.@-]{1,64}$/.test(emergency?.mikrotik_username || "")) {
+          if (router && /^01[3-9]\d{8}$/.test(emergency?.mobile || "")) {
+            const emergencyUsername = emergency.mobile.replace(/^0/, "");
+            await env.DB.prepare("UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ?").bind(emergencyUsername, emergency.customer_id, emergency.mobile).run();
             const payload = JSON.stringify({
               emergency_request_id: requestId,
-              username: emergency.mikrotik_username,
+              username: emergencyUsername,
               service_type: "hotspot",
               profile: "Mahim-Hotspot-5M",
               duration_minutes: 300,
