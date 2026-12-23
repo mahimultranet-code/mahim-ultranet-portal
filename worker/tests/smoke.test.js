@@ -238,11 +238,20 @@ test("hotspot provisioning reconciles an already-applied router job and erases i
 
 test("pending package orders are automatically queued to the polling router", async () => {
   const statements = [];
-  const db = { prepare(sql) { statements.push(sql); return { bind(...values) { return {
-    all: async () => ({ results: [{ id: 88, service_type: "hotspot", speed_mbps: 5, duration_minutes: 1440, customer_id: 41, mobile: "01700000041", mikrotik_username: "1700000041" }] }),
-    first: async () => null,
-    run: async () => ({ meta: { changes: 1 } }),
-  }; } }; } };
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return {
+        all: async () => ({ results: [{ id: 88, service_type: "hotspot", speed_mbps: 5, duration_minutes: 1440, customer_id: 41, mobile: "01700000041", mikrotik_username: "1700000041" }] }),
+        bind(...values) {
+          return {
+            first: async () => null,
+            run: async () => ({ meta: { changes: 1 } }),
+          };
+        },
+      };
+    },
+  };
   const queued = await queuePendingPackageActivations(db, 9);
   assert.equal(queued, 1);
   assert.ok(statements.some((sql) => sql.includes("INSERT OR IGNORE INTO router_jobs")));
