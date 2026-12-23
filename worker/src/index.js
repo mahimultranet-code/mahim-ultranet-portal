@@ -161,7 +161,7 @@ function publicCustomer(row) {
     email: row.email || null,
     role: row.role,
     is_verified: Boolean(row.is_verified),
-    mikrotik_username: row.mikrotik_username || null,
+    mikrotik_username: /^01[3-9]\d{8}$/.test(row.mobile || "") ? row.mobile.replace(/^0/, "") : (row.mikrotik_username || null),
   };
 }
 
