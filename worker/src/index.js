@@ -428,12 +428,13 @@ export default {
           return json({ ok: false, error: "too_many_attempts", retry_after_seconds: 900 }, 429, cors);
         }
 
-        // Generate a strong private Hotspot credential automatically during signup.
-        // The customer only chooses a portal password; never expose this credential in API output.
+        // Hotspot login follows the requested policy: username is the 10-digit
+        // mobile without its leading zero, and the Hotspot password is identical.
+        // The portal account password remains separate. The Hotspot credential is
+        // encrypted before it is stored and is never returned to the browser.
         let encryptedHotspotPassword;
         try {
-          const hotspotBytes = crypto.getRandomValues(new Uint8Array(24));
-          const hotspotPassword = Array.from(hotspotBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+          const hotspotPassword = mobile.replace(/^0/, "");
           encryptedHotspotPassword = await encryptHotspotPassword(env, hotspotPassword);
         } catch (error) {
           const reason = error instanceof Error ? error.message : "unknown_encryption_error";
@@ -486,7 +487,7 @@ export default {
         let hotspotProvisioningStatus = "pending_router_enrollment";
         const router = await env.DB.prepare("SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1").first();
         if (router) {
-          const queued = await queuePendingHotspotProvisioning(env.DB, router.id, customerId);
+          const queued = await queuePendingHotspotProvisioning(env.DB, router.id, customerId, env);
           if (queued === 1) hotspotProvisioningStatus = "queued_for_router";
         }
         const token = await createSession(env.DB, customerId);
