@@ -200,9 +200,11 @@ test("hotspot provisioning recovers an existing queued idempotent router job", a
 
   const queued = await queuePendingHotspotProvisioning(db, 9, 41);
   assert.equal(queued, 1);
-  assert.equal(updates.length, 1);
-  assert.match(updates[0].sql, /status = 'queued'/);
-  assert.deepEqual(updates[0].values, [9, 41]);
+  assert.equal(updates.length, 2);
+  assert.match(updates[0].sql, /SET mikrotik_username = \\?/);
+  assert.deepEqual(updates[0].values, ["1700000041", 41]);
+  assert.match(updates[1].sql, /status = 'queued'/);
+  assert.deepEqual(updates[1].values, [9, 41]);
 });
 
 test("hotspot provisioning reconciles an already-applied router job and erases its credential", async () => {
@@ -226,10 +228,12 @@ test("hotspot provisioning reconciles an already-applied router job and erases i
 
   const queued = await queuePendingHotspotProvisioning(db, 9, 42);
   assert.equal(queued, 0);
-  assert.equal(updates.length, 1);
-  assert.match(updates[0].sql, /status = 'active'/);
-  assert.match(updates[0].sql, /password_ciphertext = ''/);
-  assert.match(updates[0].sql, /password_iv = ''/);
+  assert.equal(updates.length, 2);
+  assert.match(updates[0].sql, /SET mikrotik_username = \\?/);
+  assert.deepEqual(updates[0].values, ["1700000042", 42]);
+  assert.match(updates[1].sql, /status = 'active'/);
+  assert.match(updates[1].sql, /password_ciphertext = ''/);
+  assert.match(updates[1].sql, /password_iv = ''/);
 });
 
 test("Hotspot credentials are encrypted with a 32-byte AES-GCM key", async () => {
