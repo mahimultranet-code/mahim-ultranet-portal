@@ -82,27 +82,35 @@ async function decryptHotspotPassword(env, ciphertext, iv) {
   return new TextDecoder().decode(clear);
 }
 
-export async function queuePendingHotspotProvisioning(db, routerId, customerId = null) {
+export async function queuePendingHotspotProvisioning(db, routerId, customerId = null, env = null) {
   const rows = await db.prepare(
     `SELECT hp.customer_id, c.mobile
      FROM hotspot_provisioning hp
      JOIN customers c ON c.id = hp.customer_id
-     WHERE hp.status = 'pending' AND (? IS NULL OR hp.customer_id = ?)
+     WHERE hp.status IN ('pending', 'queued') AND (? IS NULL OR hp.customer_id = ?)
      ORDER BY hp.customer_id ASC LIMIT 100`,
   ).bind(customerId, customerId).all();
   let queued = 0;
   for (const row of rows.results || []) {
-    // RouterOS Hotspot uses the 10-digit mobile without its leading zero.
-    // Keep the portal customer.mobile unchanged at 11 digits.
     const mobile = typeof row.mobile === "string" ? row.mobile.trim() : "";
     if (!/^01[3-9]\d{8}$/.test(mobile)) continue;
     const username = mobile.replace(/^0/, "");
     await db.prepare(
       "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ?"
     ).bind(username, row.customer_id, mobile).run();
+
+    // The requested Hotspot credential policy is username=password. Keep the
+    // password encrypted at rest and expose it only to the authenticated router poll.
+    const encrypted = env ? await encryptHotspotPassword(env, username) : null;
     await db.prepare(
-      "UPDATE hotspot_provisioning SET mikrotik_username = ? WHERE customer_id = ? AND status = 'pending'"
-    ).bind(username, row.customer_id).run();
+      `UPDATE hotspot_provisioning
+       SET mikrotik_username = ?,
+           password_ciphertext = COALESCE(?, password_ciphertext),
+           password_iv = COALESCE(?, password_iv),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE customer_id = ? AND status IN ('pending', 'queued')`,
+    ).bind(username, encrypted?.ciphertext ?? null, encrypted?.iv ?? null, row.customer_id).run();
+
     const payload = JSON.stringify({
       provisioning_id: Number(row.customer_id),
       username,
@@ -119,37 +127,90 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
     if (Number(result.meta?.changes || 0) === 1) {
       job = { router_id: routerId, status: "queued" };
     } else {
-      // Recover the narrow failure window where the job was inserted but the
-      // provisioning row was not updated before the previous request stopped.
       job = await db.prepare(
         "SELECT router_id, status FROM router_jobs WHERE idempotency_key = ? LIMIT 1",
       ).bind(idempotencyKey).first();
     }
-
-    // An idempotency key is global. Never attach a customer's provisioning
-    // record to a job owned by a different router.
     if (!job || Number(job.router_id) !== Number(routerId)) continue;
 
     if (["queued", "leased"].includes(job.status)) {
       const updated = await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'queued', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'pending'",
+        "UPDATE hotspot_provisioning SET status = 'queued', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
       ).bind(routerId, row.customer_id).run();
       if (Number(updated.meta?.changes || 0) === 1) queued++;
     } else if (job.status === "applied") {
-      // The router already confirmed this job; finish the database side of
-      // the acknowledgement and erase the one-time encrypted credential.
       await db.prepare(
         "UPDATE hotspot_provisioning SET status = 'active', password_ciphertext = '', password_iv = '', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
       ).bind(routerId, row.customer_id).run();
     } else if (["failed", "cancelled"].includes(job.status)) {
       await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'failed', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'pending'",
+        "UPDATE hotspot_provisioning SET status = 'failed', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
       ).bind(routerId, row.customer_id).run();
     }
   }
   return queued;
 }
 
+export async function queuePendingPackageActivations(db, routerId) {
+  const rows = await db.prepare(
+    `SELECT cp.id, cp.service_type, cp.speed_mbps, p.duration_minutes,
+            c.id AS customer_id, c.mobile, c.mikrotik_username
+     FROM customer_packages cp
+     JOIN customers c ON c.id = cp.customer_id
+     JOIN packages p ON p.id = cp.package_id
+     WHERE cp.status = 'pending' AND cp.router_id IS NULL
+       AND (cp.service_type <> 'hotspot' OR NOT EXISTS (
+         SELECT 1 FROM hotspot_provisioning hp
+         WHERE hp.customer_id = cp.customer_id AND hp.status IN ('pending', 'queued', 'failed')
+       ))
+     ORDER BY cp.id ASC LIMIT 100`,
+  ).all();
+  let queued = 0;
+  for (const row of rows.results || []) {
+    let username = typeof row.mikrotik_username === "string" ? row.mikrotik_username.trim() : "";
+    if (row.service_type === "hotspot") {
+      const mobile = typeof row.mobile === "string" ? row.mobile.trim() : "";
+      if (!/^01[3-9]\d{8}$/.test(mobile)) continue;
+      username = mobile.replace(/^0/, "");
+      await db.prepare(
+        "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ? AND role = 'customer'",
+      ).bind(username, row.customer_id, mobile).run();
+    }
+    if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(username) ||
+        !["hotspot", "pppoe"].includes(row.service_type) ||
+        !Number.isSafeInteger(Number(row.duration_minutes)) || Number(row.duration_minutes) < 1 ||
+        !Number.isSafeInteger(Number(row.speed_mbps)) || Number(row.speed_mbps) < 1) continue;
+    const jobType = row.service_type === "pppoe" ? "activate_pppoe" : "activate_hotspot";
+    const profile = row.service_type === "pppoe" ? "Mahim-PPPoE-10M" : "Mahim-Hotspot-5M";
+    const payload = JSON.stringify({
+      customer_package_id: Number(row.id),
+      username,
+      service_type: row.service_type,
+      profile,
+      speed_mbps: Number(row.speed_mbps),
+      duration_minutes: Number(row.duration_minutes),
+    });
+    const idempotencyKey = "activate:package:" + row.id;
+    const inserted = await db.prepare(
+      "INSERT OR IGNORE INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, ?, ?, ?)",
+    ).bind(routerId, jobType, payload, idempotencyKey).run();
+    let job;
+    if (Number(inserted.meta?.changes || 0) === 1) {
+      job = { router_id: routerId, status: "queued" };
+    } else {
+      job = await db.prepare(
+        "SELECT router_id, status FROM router_jobs WHERE idempotency_key = ? LIMIT 1",
+      ).bind(idempotencyKey).first();
+    }
+    if (!job || Number(job.router_id) !== Number(routerId) ||
+        !["queued", "leased", "applied"].includes(job.status)) continue;
+    const assigned = await db.prepare(
+      "UPDATE customer_packages SET router_id = ? WHERE id = ? AND status = 'pending' AND router_id IS NULL",
+    ).bind(routerId, row.id).run();
+    if (Number(assigned.meta?.changes || 0) === 1) queued++;
+  }
+  return queued;
+}
 
 async function enrollmentRateLimit(db, request) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -214,29 +275,6 @@ export async function handleRouterAgent(request, env, url) {
       return response({ ok: true, router_key: routerKey, router_token: plainToken, queued_orders: 0, message: "store_token_securely_once_no_jobs_dispatched" }, 201);
     }
 
-    if (url.pathname === "/router/diagnostic" && request.method === "GET") {
-      // Temporary safe diagnostic: never return or log the supplied token or stored hash.
-      const authorization = request.headers.get("Authorization") || "";
-      const hasBearer = authorization.startsWith(TOKEN_PREFIX);
-      const raw = hasBearer ? authorization.slice(TOKEN_PREFIX.length) : "";
-      const tokenFormatValid = /^[A-Za-z0-9_-]{40,64}$/.test(raw);
-      const stored = await env.DB.prepare(
-        "SELECT enabled, token_hash FROM routers WHERE router_key = ? LIMIT 1",
-      ).bind("mahim-ultranet-main").first();
-      const storedHashValid = typeof stored?.token_hash === "string" && /^[a-f0-9]{64}$/i.test(stored.token_hash);
-      const tokenMatches = Boolean(tokenFormatValid && storedHashValid && safeEqual(await digest(raw), stored.token_hash.toLowerCase()));
-      return response({
-        ok: true,
-        auth_header_present: authorization.length > 0,
-        bearer_prefix_valid: hasBearer,
-        token_format_valid: tokenFormatValid,
-        router_found: Boolean(stored),
-        router_enabled: stored ? Number(stored.enabled) === 1 : false,
-        stored_hash_valid: storedHashValid,
-        token_matches: tokenMatches,
-      });
-    }
-
     if (url.pathname === "/router/status" && request.method === "GET") {
       const router = await authenticate(request, env.DB);
       if (!router) return response({ ok: false, error: "unauthorized" }, 401);
@@ -248,6 +286,10 @@ export async function handleRouterAgent(request, env, url) {
       if (!router) return response({ ok: false, error: "unauthorized" }, 401);
       const now = new Date().toISOString();
       await env.DB.prepare("UPDATE routers SET last_seen_at = ? WHERE id = ?").bind(now, router.id).run();
+      // Automatically reconcile signup provisioning and wallet-paid package orders.
+      // Router polling is the recurring trigger; no separate admin dispatch is needed.
+      await queuePendingHotspotProvisioning(env.DB, router.id, null, env);
+      await queuePendingPackageActivations(env.DB, router.id);
       await env.DB.prepare(
         "UPDATE router_jobs SET status = 'failed', completed_at = CURRENT_TIMESTAMP WHERE router_id = ? AND status = 'leased' AND attempts >= 8 AND lease_until < datetime('now')",
       ).bind(router.id).run();
