@@ -93,7 +93,7 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
   let queued = 0;
   for (const row of rows.results || []) {
     const mobile = typeof row.mobile === "string" ? row.mobile.trim() : "";
-    if (!/^01[3-9]\\d{8}$/.test(mobile)) continue;
+    if (!/^01[3-9]\d{8}$/.test(mobile)) continue;
     const username = mobile.replace(/^0/, "");
     await db.prepare(
       "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ?"
@@ -166,7 +166,7 @@ export async function queuePendingPackageActivations(db, routerId) {
     let username = typeof row.mikrotik_username === "string" ? row.mikrotik_username.trim() : "";
     if (row.service_type === "hotspot") {
       const mobile = typeof row.mobile === "string" ? row.mobile.trim() : "";
-      if (!/^01[3-9]\\d{8}$/.test(mobile)) continue;
+      if (!/^01[3-9]\d{8}$/.test(mobile)) continue;
       username = mobile.replace(/^0/, "");
       await db.prepare(
         "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ? AND role = 'customer'",
