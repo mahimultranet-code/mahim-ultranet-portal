@@ -625,7 +625,7 @@ export default {
           : "";
         if (pkg.service_type === "hotspot") {
           const mobile = typeof customer.mobile === "string" ? customer.mobile.trim() : "";
-          if (/^01[3-9]\\d{8}$/.test(mobile)) {
+          if (/^01[3-9]\d{8}$/.test(mobile)) {
             activationUsername = mobile.replace(/^0/, "");
             await env.DB.prepare(
               "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND role = 'customer'",
