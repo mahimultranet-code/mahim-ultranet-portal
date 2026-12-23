@@ -195,12 +195,12 @@ export default {
     const adminComplaintReply = url.pathname.match(/^\/admin\/complaints\/(\d+)\/reply$/);
     const adminComplaintAllowed = Boolean(adminComplaintReply);
     const adminPackageAction = url.pathname.match(/^\/admin\/packages\/(\d+)$/);
-    const adminRouterUsernameAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/mikrotik-username$/);
+    const adminRouterUsernameAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/mikrotik-username$/);\n    const adminRouterToggleAction = url.pathname.match(/^\/admin\/routers\/(\d+)\/enabled$/);
     const adminPackageDispatchAction = url.pathname.match(/^\/admin\/package-orders\/(\d+)\/dispatch$/);
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
@@ -1084,6 +1084,23 @@ export default {
         ]);
         if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) return fail("reset_request_not_pending_or_not_found", 409, cors);
         return json({ ok: true, reset_request_id: resetId, status: "resolved", sessions_revoked: true, message: "share_the_new_password_with_customer_securely" }, 200, cors);
+      }
+
+      if (adminRouterToggleAction && request.method === "POST") {
+        const admin = await getSessionCustomer(env.DB, request);
+        if (!admin) return fail("unauthorized", 401, cors);
+        if (admin.role !== "admin") return fail("forbidden", 403, cors);
+        const routerId = Number(adminRouterToggleAction[1]);
+        const body = await readJson(request);
+        if (typeof body.enabled !== "boolean") return fail("invalid_enabled_value", 400, cors);
+        const result = await env.DB.prepare(
+          "UPDATE routers SET enabled = ? WHERE id = ?",
+        ).bind(body.enabled ? 1 : 0, routerId).run();
+        if (Number(result?.meta?.changes || 0) !== 1) return fail("router_not_found", 404, cors);
+        await env.DB.prepare(
+          "INSERT INTO admin_logs (admin_id, action, details) VALUES (?, ?, ?)",
+        ).bind(admin.id, body.enabled ? "router_enabled" : "router_disabled", "router_id=" + routerId).run();
+        return json({ ok: true, router_id: routerId, enabled: body.enabled }, 200, cors);
       }
 
       if (url.pathname === "/admin/routers" && request.method === "GET") {
