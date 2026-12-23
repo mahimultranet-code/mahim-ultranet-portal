@@ -195,7 +195,8 @@ export default {
     const adminComplaintReply = url.pathname.match(/^\/admin\/complaints\/(\d+)\/reply$/);
     const adminComplaintAllowed = Boolean(adminComplaintReply);
     const adminPackageAction = url.pathname.match(/^\/admin\/packages\/(\d+)$/);
-    const adminRouterUsernameAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/mikrotik-username$/);\n    const adminRouterToggleAction = url.pathname.match(/^\/admin\/routers\/(\d+)\/enabled$/);
+    const adminRouterUsernameAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/mikrotik-username$/);
+    const adminRouterToggleAction = url.pathname.match(/^\/admin\/routers\/(\d+)\/enabled$/);
     const adminPackageDispatchAction = url.pathname.match(/^\/admin\/package-orders\/(\d+)\/dispatch$/);
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
