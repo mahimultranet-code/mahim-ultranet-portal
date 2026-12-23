@@ -95,7 +95,7 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
     // Always derive the RouterOS username from the authoritative 11-digit
     // customer mobile string, never from a potentially stale provisioning field.
     const username = typeof row.mobile === "string" ? row.mobile.trim() : "";
-    if (!/^01[3-9]\\d{8}$/.test(username)) continue;
+    if (!/^01[3-9]\d{8}$/.test(username)) continue;
     await db.prepare(
       "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ?"
     ).bind(username, row.customer_id, username).run();
