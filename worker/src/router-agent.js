@@ -87,7 +87,7 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
     `SELECT hp.customer_id, c.mobile, hp.password_ciphertext, hp.password_iv
      FROM hotspot_provisioning hp
      JOIN customers c ON c.id = hp.customer_id
-     WHERE hp.status IN ('pending', 'queued') AND (? IS NULL OR hp.customer_id = ?)
+     WHERE hp.status IN ('pending', 'queued', 'failed') AND (? IS NULL OR hp.customer_id = ?)
      ORDER BY hp.customer_id ASC LIMIT 100`,
   ).bind(customerId, customerId).all();
   let queued = 0;
@@ -119,7 +119,7 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
            password_ciphertext = CASE WHEN password_ciphertext IS NULL OR password_ciphertext = '' THEN ? ELSE password_ciphertext END,
            password_iv = CASE WHEN password_iv IS NULL OR password_iv = '' THEN ? ELSE password_iv END,
            updated_at = CURRENT_TIMESTAMP
-       WHERE customer_id = ? AND status IN ('pending', 'queued')`,
+       WHERE customer_id = ? AND status IN ('pending', 'queued', 'failed')`,
     ).bind(username, passwordCiphertext, passwordIv, row.customer_id).run();
 
     const payload = JSON.stringify({
@@ -130,7 +130,7 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
       profile: "Mahim-Hotspot-5M",
       create_user: true,
     });
-    const idempotencyKey = "provision:hotspot:" + row.customer_id;
+    const idempotencyKey = "provision:hotspot:v2:" + row.customer_id;
     const result = await db.prepare(
       "INSERT OR IGNORE INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, 'activate_hotspot', ?, ?)",
     ).bind(routerId, payload, idempotencyKey).run();
@@ -147,12 +147,12 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
 
     if (["queued", "leased"].includes(job.status)) {
       const updated = await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'queued', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
+        "UPDATE hotspot_provisioning SET status = 'queued', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued', 'failed')",
       ).bind(routerId, row.customer_id).run();
       if (Number(updated.meta?.changes || 0) === 1) queued++;
     } else if (job.status === "applied") {
       await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'active', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
+        "UPDATE hotspot_provisioning SET status = 'active', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued', 'failed')",
       ).bind(routerId, row.customer_id).run();
     } else if (["failed", "cancelled"].includes(job.status)) {
       await db.prepare(
