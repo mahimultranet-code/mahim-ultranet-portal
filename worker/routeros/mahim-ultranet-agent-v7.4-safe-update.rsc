@@ -18,7 +18,7 @@
 :local response [:deserialize from=json value=($pollResult->"data")];
 :if (($response->"ok") != true) do={ :error "Router job API returned an error"; }
 :local job ($response->"job");
-:if ([:typeof $job] = "nil") do={ :return; }
+:if ([:typeof $job] = "nil") do={ :return false; }
 
 :local jobId ($job->"id");
 :local jobType ($job->"type");
