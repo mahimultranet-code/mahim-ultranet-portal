@@ -299,7 +299,7 @@ export async function handleRouterAgent(request, env, url) {
            AND cp.status = 'pending' AND cp.router_id = ?
          LIMIT 1`,
       ).bind(packageId, router.id).first();
-      if (!target || !/^01[3-9]\\d{8}$/.test(target.mobile || "") ||
+      if (!target || !/^01[3-9]\d{8}$/.test(target.mobile || "") ||
           target.mobile.replace(/^0/, "") !== username) {
         return response({ ok: false, error: "package_customer_mismatch" }, 403);
       }
