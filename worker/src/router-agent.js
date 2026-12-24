@@ -501,6 +501,12 @@ export async function handleRouterAgent(request, env, url) {
           "UPDATE emergency_requests SET access_status = 'expired' WHERE id = ? AND router_id = ? AND access_status IN ('active', 'expiring')",
         ).bind(Number(jobPayload.emergency_request_id), router.id).run();
       }
+      if (jobPayload.create_user === true && storedStatus !== "retry_queued") {
+        // Remove the cleartext provisioning password from the durable job record after final ACK.
+        await env.DB.prepare(
+          "UPDATE router_jobs SET payload_json = json_remove(payload_json, '$.password') WHERE id = ? AND router_id = ?",
+        ).bind(jobId, router.id).run();
+      }
       await env.DB.prepare(
         "INSERT INTO router_events (router_id, job_id, event_type, details_json) VALUES (?, ?, ?, ?)",
       ).bind(router.id, jobId, retry ? "retry_queued" : storedStatus, details).run();
