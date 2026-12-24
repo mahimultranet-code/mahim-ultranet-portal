@@ -76,7 +76,7 @@ export async function encryptHotspotPassword(env, password) {
   return { ciphertext: encode64(new Uint8Array(encrypted)), iv: encode64(iv) };
 }
 
-async function decryptHotspotPassword(env, ciphertext, iv) {
+export async function decryptHotspotPassword(env, ciphertext, iv) {
   const key = await credentialKey(env);
   const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv: decode64(iv) }, key, decode64(ciphertext));
   return new TextDecoder().decode(clear);
@@ -140,7 +140,7 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
       if (Number(updated.meta?.changes || 0) === 1) queued++;
     } else if (job.status === "applied") {
       await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'active', password_ciphertext = '', password_iv = '', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
+        "UPDATE hotspot_provisioning SET status = 'active', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
       ).bind(routerId, row.customer_id).run();
     } else if (["failed", "cancelled"].includes(job.status)) {
       await db.prepare(
@@ -423,7 +423,7 @@ export async function handleRouterAgent(request, env, url) {
         ).bind(Number(jobPayload.duration_minutes), Number(jobPayload.customer_package_id), router.id).run();
       } else if (status === "applied" && jobPayload.create_user === true) {
         await env.DB.prepare(
-          "UPDATE hotspot_provisioning SET status = 'active', password_ciphertext = '', password_iv = '', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND router_id = ? AND status = 'queued'",
+          "UPDATE hotspot_provisioning SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND router_id = ? AND status = 'queued'",
         ).bind(Number(jobPayload.provisioning_id), router.id).run();
       } else if (status === "applied" && leasedJob.job_type === "disable_access") {
         await env.DB.prepare(
