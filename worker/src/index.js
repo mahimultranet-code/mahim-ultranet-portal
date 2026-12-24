@@ -575,7 +575,21 @@ export default {
           "SELECT id, type, amount_taka, status, reference, created_at FROM wallet_transactions WHERE customer_id = ? AND reference = ? LIMIT 1",
         ).bind(customer.id, reference).first();
         if (existing) {
-          return json({ ok: true, replayed: true, transaction: existing, activation_status: "pending" }, 200, cors);
+          const priorOrder = await env.DB.prepare(
+            "SELECT id, package_id, service_type, price_taka, speed_mbps, status, created_at FROM customer_packages WHERE customer_id = ? ORDER BY id DESC LIMIT 1",
+          ).bind(customer.id).first();
+          const priorActivationStatus = priorOrder?.status === "active" ? "active"
+            : priorOrder?.status === "expired" ? "expired"
+            : priorOrder?.status === "expiring" ? "expiring"
+            : priorOrder?.status === "pending" ? "pending"
+            : "not_found";
+          return json({
+            ok: true,
+            replayed: true,
+            transaction: existing,
+            order: priorOrder || null,
+            activation_status: priorActivationStatus,
+          }, 200, cors);
         }
 
         // Do not overlap a customer's access windows. The RouterOS executor disables
@@ -649,6 +663,13 @@ export default {
             "SELECT id FROM routers WHERE enabled = 1 ORDER BY id ASC LIMIT 1",
           ).first();
           if (router) {
+            // A Hotspot package must not be leased before the customer's
+            // encrypted credentials have been provisioned and ACKed by RouterOS.
+            // The regular poll will queue this package after provisioning becomes active.
+            const hotspotReady = pkg.service_type !== "hotspot" || await env.DB.prepare(
+              "SELECT 1 AS ready FROM hotspot_provisioning WHERE customer_id = ? AND router_id = ? AND status = 'active' AND password_ciphertext IS NOT NULL AND password_iv IS NOT NULL LIMIT 1",
+            ).bind(customer.id, router.id).first();
+            if (hotspotReady) {
             const jobType = pkg.service_type === "pppoe" ? "activate_pppoe" : "activate_hotspot";
             const profile = pkg.service_type === "pppoe" ? "Mahim-PPPoE-10M" : "Mahim-Hotspot-5M";
             const payload = JSON.stringify({
@@ -667,6 +688,7 @@ export default {
                 "UPDATE customer_packages SET router_id = ? WHERE id = ? AND customer_id = ? AND status = 'pending'",
               ).bind(router.id, orderId, customer.id).run();
               routerJobQueued = true;
+            }
             }
           }
         }
