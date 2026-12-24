@@ -207,7 +207,7 @@ test("hotspot provisioning recovers an existing queued idempotent router job", a
   assert.deepEqual(updates[1].values, [9, 41]);
 });
 
-test("hotspot provisioning reconciles an already-applied router job and erases its credential", async () => {
+test("hotspot provisioning reconciles an already-applied router job and retains encrypted credential", async () => {
   const updates = [];
   const db = {
     prepare(sql) {
@@ -232,8 +232,8 @@ test("hotspot provisioning reconciles an already-applied router job and erases i
   assert.match(updates[0].sql, /SET mikrotik_username = \\?/);
   assert.deepEqual(updates[0].values, ["1700000042", null, null, 42]);
   assert.match(updates[1].sql, /status = 'active'/);
-  assert.match(updates[1].sql, /password_ciphertext = ''/);
-  assert.match(updates[1].sql, /password_iv = ''/);
+  assert.doesNotMatch(updates[1].sql, /password_ciphertext = ''/);
+  assert.doesNotMatch(updates[1].sql, /password_iv = ''/);
 });
 
 test("pending package orders are automatically queued to the polling router", async () => {
