@@ -87,7 +87,7 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
     `SELECT hp.customer_id, c.mobile, hp.password_ciphertext, hp.password_iv
      FROM hotspot_provisioning hp
      JOIN customers c ON c.id = hp.customer_id
-     WHERE hp.status IN ('pending', 'queued') AND (? IS NULL OR hp.customer_id = ?)
+     WHERE hp.status IN ('pending', 'queued', 'failed') AND (? IS NULL OR hp.customer_id = ?)
      ORDER BY hp.customer_id ASC LIMIT 100`,
   ).bind(customerId, customerId).all();
   let queued = 0;
@@ -101,28 +101,36 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
 
     // Keep the independently generated Hotspot password encrypted at rest.
     // It is exposed only to the authenticated router poll and one-time login-ticket redemption.
+    if (!env) throw new Error("hotspot_provisioning_environment_missing");
     const needsCredential = !row.password_ciphertext || !row.password_iv;
-    const hotspotPassword = env && needsCredential
+    const hotspotPassword = needsCredential
       ? encode64(crypto.getRandomValues(new Uint8Array(24)))
       : null;
     const encrypted = hotspotPassword ? await encryptHotspotPassword(env, hotspotPassword) : null;
+    const passwordCiphertext = encrypted?.ciphertext ?? row.password_ciphertext;
+    const passwordIv = encrypted?.iv ?? row.password_iv;
+    if (!passwordCiphertext || !passwordIv) throw new Error("hotspot_provisioning_credentials_missing");
+    // RouterOS must receive the clear password inside its authenticated, short-lived job
+    // so it can create the Hotspot user. Keep only the encrypted copy in D1.
+    const routerPassword = hotspotPassword ?? await decryptHotspotPassword(env, passwordCiphertext, passwordIv);
     await db.prepare(
       `UPDATE hotspot_provisioning
        SET mikrotik_username = ?,
-           password_ciphertext = CASE WHEN password_ciphertext IS NULL OR password_ciphertext = '' THEN COALESCE(?, password_ciphertext) ELSE password_ciphertext END,
-           password_iv = CASE WHEN password_iv IS NULL OR password_iv = '' THEN COALESCE(?, password_iv) ELSE password_iv END,
+           password_ciphertext = CASE WHEN password_ciphertext IS NULL OR password_ciphertext = '' THEN ? ELSE password_ciphertext END,
+           password_iv = CASE WHEN password_iv IS NULL OR password_iv = '' THEN ? ELSE password_iv END,
            updated_at = CURRENT_TIMESTAMP
-       WHERE customer_id = ? AND status IN ('pending', 'queued')`,
-    ).bind(username, encrypted?.ciphertext ?? null, encrypted?.iv ?? null, row.customer_id).run();
+       WHERE customer_id = ? AND status IN ('pending', 'queued', 'failed')`,
+    ).bind(username, passwordCiphertext, passwordIv, row.customer_id).run();
 
     const payload = JSON.stringify({
       provisioning_id: Number(row.customer_id),
       username,
+      password: routerPassword,
       service_type: "hotspot",
       profile: "Mahim-Hotspot-5M",
       create_user: true,
     });
-    const idempotencyKey = "provision:hotspot:" + row.customer_id;
+    const idempotencyKey = "provision:hotspot:v2:" + row.customer_id;
     const result = await db.prepare(
       "INSERT OR IGNORE INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, 'activate_hotspot', ?, ?)",
     ).bind(routerId, payload, idempotencyKey).run();
@@ -139,16 +147,16 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
 
     if (["queued", "leased"].includes(job.status)) {
       const updated = await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'queued', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
+        "UPDATE hotspot_provisioning SET status = 'queued', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued', 'failed')",
       ).bind(routerId, row.customer_id).run();
       if (Number(updated.meta?.changes || 0) === 1) queued++;
     } else if (job.status === "applied") {
       await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'active', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
+        "UPDATE hotspot_provisioning SET status = 'active', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued', 'failed')",
       ).bind(routerId, row.customer_id).run();
     } else if (["failed", "cancelled"].includes(job.status)) {
       await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'failed', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
+        "UPDATE hotspot_provisioning SET status = 'failed', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued', 'failed')",
       ).bind(routerId, row.customer_id).run();
     }
   }
@@ -163,7 +171,6 @@ export async function queuePendingPackageActivations(db, routerId) {
      JOIN customers c ON c.id = cp.customer_id
      JOIN packages p ON p.id = cp.package_id
      WHERE cp.status = 'pending' AND cp.router_id IS NULL
-       AND cp.voucher_confirmed_at IS NOT NULL
        AND (cp.service_type <> 'hotspot' OR NOT EXISTS (
          SELECT 1 FROM hotspot_provisioning hp
          WHERE hp.customer_id = cp.customer_id AND hp.status IN ('pending', 'queued', 'failed')
@@ -493,6 +500,12 @@ export async function handleRouterAgent(request, env, url) {
         await env.DB.prepare(
           "UPDATE emergency_requests SET access_status = 'expired' WHERE id = ? AND router_id = ? AND access_status IN ('active', 'expiring')",
         ).bind(Number(jobPayload.emergency_request_id), router.id).run();
+      }
+      if (jobPayload.create_user === true && storedStatus !== "retry_queued") {
+        // Remove the cleartext provisioning password from the durable job record after final ACK.
+        await env.DB.prepare(
+          "UPDATE router_jobs SET payload_json = json_remove(payload_json, '$.password') WHERE id = ? AND router_id = ?",
+        ).bind(jobId, router.id).run();
       }
       await env.DB.prepare(
         "INSERT INTO router_events (router_id, job_id, event_type, details_json) VALUES (?, ?, ?, ?)",
