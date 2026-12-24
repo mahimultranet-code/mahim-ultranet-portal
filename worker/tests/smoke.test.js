@@ -201,7 +201,7 @@ test("hotspot provisioning recovers an existing queued idempotent router job", a
 
   const queued = await queuePendingHotspotProvisioning(db, 9, 41, HOTSPOT_TEST_ENV);
   assert.equal(queued, 1);
-  assert.equal(updates.length, 1);
+  assert.equal(updates.length, 2);
   assert.match(updates[0].sql, /SET mikrotik_username = \\?/);
   assert.equal(updates[0].values[0], "1700000041");
   assert.ok(typeof updates[0].values[1] === "string" && updates[0].values[1].length > 20);
