@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="cache-control" content="no-cache">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#071326">
 <title>Mahim UltraNet Wi-Fi</title>
 <style>
@@ -31,7 +32,7 @@
   function status(t){document.getElementById("status").textContent=t;}
   if(!ticket){status("ইন্টারনেট প্যাকেজ কিনতে বা অ্যাকাউন্টে লগইন করতে Customer Portal খুলুন।");return;}
   status("প্যাকেজ সক্রিয় হয়েছে। Wi-Fi-তে সংযোগ করা হচ্ছে…");
-  fetch(api+"/hotspot/login-ticket/redeem",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({ticket:ticket}),cache:"no-store"})
+  fetch(api+"/hotspot/login-ticket/redeem",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({ticket:ticket}),cache:"no-store",referrerPolicy:"no-referrer"})
     .then(function(r){if(!r.ok)throw new Error("টিকিটের মেয়াদ শেষ বা প্যাকেজ এখনো সক্রিয় হয়নি");return r.json();})
     .then(function(d){
       if(!d.ok||typeof hexMD5!=="function")throw new Error("Hotspot CHAP প্রস্তুত নয়");
