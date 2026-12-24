@@ -1,18 +1,19 @@
-# Mahim UltraNet v7.4 SAFE AGENT UPDATE
-# Updates only the existing Agent script. Does not change tokens, jobs, schedulers, users, or network settings.
+# Mahim UltraNet v7.5 SAFE AGENT UPDATE
+# Updates only the existing Agent source and policy. Does not alter token init, token, scheduler, users, or network settings.
 :global ultranetRouterToken;
-:if ([:len $ultranetRouterToken] < 40) do={ :error "Router token global missing; stop without changing the Agent"; }
+:if ([:typeof $ultranetRouterToken] != "str" || [:len $ultranetRouterToken] < 40) do={ :error "Router token global missing; no changes made"; }
 :local agentIds [/system script find where name="MahimUltraNetAgent"];
 :if ([:len $agentIds] != 1) do={ :error "Expected exactly one MahimUltraNetAgent; no changes made"; }
 /system script set ($agentIds->0) policy=read,write,test,ftp source={
 :global ultranetApiBase "https://mahim-ultranet-api-v2.mahimultranet.workers.dev";
-:global ultranetRouterToken;
+:global ultranetRouterToken; # Load token from MahimUltraNetTokenInit; do not overwrite it
 
 :if ([:len $ultranetApiBase] < 20 || [:typeof [:find $ultranetApiBase "REPLACE-"]] != "nil") do={ :error "Production Worker URL is invalid"; }
-:if ([:len $ultranetRouterToken] < 40 || [:typeof [:find $ultranetRouterToken "REPLACE-"]] != "nil") do={ :error "Set router token first"; }
+:if ([:typeof $ultranetRouterToken] != "str" || [:len $ultranetRouterToken] < 40) do={ :error "Router token missing; run MahimUltraNetTokenInit first"; }
 
 :local mahimAuthHeader ("Authorization: Bearer " . $ultranetRouterToken);
-:local pollResult [/tool fetch url=($ultranetApiBase . "/router/poll") http-method=get http-header-field=$mahimAuthHeader check-certificate=yes output=user as-value];
+:local pollHeaders {$mahimAuthHeader};
+:local pollResult [/tool fetch url=($ultranetApiBase . "/router/poll") http-method=get http-header-field=$pollHeaders check-certificate=yes output=user as-value];
 :if (($pollResult->"status") != "finished") do={ :error "Router job poll failed"; }
 
 :local response [:deserialize from=json value=($pollResult->"data")];
@@ -53,6 +54,16 @@
         } else={
             :if ([:len $userIds] = 0) do={ :error "Existing Hotspot user missing"; }
             /ip hotspot user set ($userIds->0) profile=$profile disabled=no;
+            :if ([:typeof ($payload->"customer_package_id")] != "nil") do={
+                :local existingPassword [/ip hotspot user get ($userIds->0) password];
+                :if ([:len $existingPassword] < 1) do={ :error "Existing Hotspot password is unavailable for secure sync"; }
+                :local syncBody [:serialize to=json value={customer_package_id=($payload->"customer_package_id");username=$username;password=$existingPassword}];
+                :local syncHeaders {$mahimAuthHeader;"Content-Type: application/json"};
+                :local syncResult [/tool fetch url=($ultranetApiBase . "/router/hotspot-credential-sync") http-method=post http-header-field=$syncHeaders http-data=$syncBody check-certificate=yes output=user as-value];
+                :if (($syncResult->"status") != "finished") do={ :error "Hotspot credential sync request failed"; }
+                :local syncResponse [:deserialize from=json value=($syncResult->"data")];
+                :if (($syncResponse->"ok") != true || ($syncResponse->"synced") != true) do={ :error "Hotspot credential sync rejected"; }
+            }
         }
     } else={
         :if ($jobType = "activate_pppoe") do={
@@ -94,4 +105,4 @@
 :if (($ackResponse->"ok") != true) do={ :error "Job acknowledgement rejected by API"; }
 
 }
-:put "MahimUltraNetAgent source updated. Scheduler was not changed; do not enable it yet."
+:put "MahimUltraNetAgent v7.5 source updated. Scheduler and token were not changed."
