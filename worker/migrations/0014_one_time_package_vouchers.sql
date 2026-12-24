@@ -3,6 +3,9 @@ PRAGMA foreign_keys = ON;
 
 ALTER TABLE customer_packages ADD COLUMN voucher_confirmed_at TEXT;
 
+-- Existing purchases were already paid under the previous flow; preserve their activation eligibility.
+UPDATE customer_packages SET voucher_confirmed_at = COALESCE(started_at, created_at) WHERE voucher_confirmed_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS package_vouchers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id INTEGER NOT NULL UNIQUE,
