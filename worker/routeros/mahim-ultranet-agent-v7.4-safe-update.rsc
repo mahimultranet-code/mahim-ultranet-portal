@@ -48,7 +48,7 @@
             } else={
                 :local existingComment [/ip hotspot user get ($userIds->0) comment];
                 :if ($existingComment != $provisionComment) do={ :error "Hotspot username already belongs to another record"; }
-                /ip hotspot user set ($userIds->0) profile=$profile disabled=no;
+                /ip hotspot user set ($userIds->0) password=$hotspotPassword profile=$profile disabled=no;
             }
         } else={
             :if ([:len $userIds] = 0) do={ :error "Existing Hotspot user missing"; }
