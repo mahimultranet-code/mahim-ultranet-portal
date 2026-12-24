@@ -1,4 +1,5 @@
 import { handleRouterAgent, encryptHotspotPassword, queuePendingHotspotProvisioning } from "./router-agent.js";
+import { handleVoucherRoutes } from "./voucher.js";
 const ALLOWED_ORIGIN = "https://mahimultranet-code.github.io";
 const SESSION_COOKIE = "__Host-ultranet_session";
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
@@ -210,7 +211,7 @@ export default {
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/hotspot/login-ticket", "/hotspot/login-ticket/redeem", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !adminHotspotReprovisionAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/voucher/confirm", "/packages/voucher/current", "/admin/vouchers", "/packages/mine", "/hotspot/login-ticket", "/hotspot/login-ticket/redeem", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !adminHotspotReprovisionAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
@@ -220,6 +221,9 @@ export default {
     if (!["GET", "POST", "DELETE"].includes(request.method)) return fail("method_not_allowed", 405, cors);
 
     try {
+      const voucherResponse = await handleVoucherRoutes(request, env, url, cors);
+      if (voucherResponse) return voucherResponse;
+
       if (url.pathname === "/admin/password-recovery" && request.method === "POST") {
         if (typeof env.ADMIN_SETUP_SECRET !== "string" || env.ADMIN_SETUP_SECRET.length < 16) {
           return fail("admin_recovery_unavailable", 503, cors);

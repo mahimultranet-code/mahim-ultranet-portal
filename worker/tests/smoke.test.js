@@ -242,7 +242,7 @@ test("pending package orders are automatically queued to the polling router", as
     prepare(sql) {
       statements.push(sql);
       return {
-        all: async () => ({ results: [{ id: 88, service_type: "hotspot", speed_mbps: 5, duration_minutes: 1440, customer_id: 41, mobile: "01700000041", mikrotik_username: "1700000041" }] }),
+        all: async () => ({ results: [{ id: 88, service_type: "hotspot", speed_mbps: 5, duration_minutes: 1440, customer_id: 41, mobile: "01700000041", mikrotik_username: "1700000041", voucher_confirmed_at: "2026-12-24T00:00:00.000Z" }] }),
         bind(...values) {
           return {
             first: async () => null,
