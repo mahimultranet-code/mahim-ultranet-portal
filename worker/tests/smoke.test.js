@@ -272,6 +272,61 @@ test("Hotspot credentials are encrypted with a 32-byte AES-GCM key", async () =>
   );
 });
 
+
+test("captive RouterOS login ticket endpoint allows cross-origin preflight only on redemption", async () => {
+  const response = await worker.fetch(
+    new Request("https://staging.example/hotspot/login-ticket/redeem", {
+      method: "OPTIONS",
+      headers: { Origin: "http://192.168.88.1", "Access-Control-Request-Method": "POST" },
+    }),
+    {},
+  );
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.match(response.headers.get("access-control-allow-methods"), /POST/);
+});
+
+test("Hotspot login ticket redemption rejects malformed tickets without exposing credentials", async () => {
+  const response = await worker.fetch(
+    new Request("https://staging.example/hotspot/login-ticket/redeem", {
+      method: "POST",
+      headers: { Origin: "http://192.168.88.1", "Content-Type": "text/plain" },
+      body: "not-json",
+    }),
+    { DB: {} },
+  );
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.equal((await response.json()).error, "invalid_ticket");
+});
+
+test("Hotspot provisioning generates and retains a random encrypted credential when missing", async () => {
+  const updates = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            all: async () => ({ results: [{ customer_id: 43, mobile: "01700000043", password_ciphertext: "", password_iv: "" }] }),
+            first: async () => ({ router_id: 9, status: "queued" }),
+            run: async () => {
+              if (sql.startsWith("UPDATE hotspot_provisioning")) updates.push({ sql, values });
+              return { meta: { changes: sql.startsWith("INSERT OR IGNORE INTO router_jobs") ? 0 : 1 } };
+            },
+          };
+        },
+      };
+    },
+  };
+  const key = Uint8Array.from({ length: 32 }, (_, index) => index + 2);
+  const base64url = btoa(String.fromCharCode(...key)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  await queuePendingHotspotProvisioning(db, 9, 43, { HOTSPOT_CREDENTIAL_ENCRYPTION_KEY: base64url });
+  assert.equal(updates.length, 1);
+  assert.ok(typeof updates[0].values[1] === "string" && updates[0].values[1].length > 20);
+  assert.ok(typeof updates[0].values[2] === "string" && updates[0].values[2].length === 16);
+  assert.notEqual(updates[0].values[1], "1700000043");
+});
+
 test("router enrollment registers the router but never dispatches pending customer jobs", async () => {
   const statements = [];
   const db = {
