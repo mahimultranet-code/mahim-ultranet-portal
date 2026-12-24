@@ -1,41 +1,33 @@
-# RouterOS Hotspot captive page setup (LAB ONLY)
+# RouterOS Hotspot captive page and automatic login
 
-This folder contains a login-page template. It is not installed on the live hAP ac².
+This folder contains the RouterOS Hotspot login page template. The page supports a secure captive-portal handoff:
 
-## Important limits
+1. The captive page opens the Mahim UltraNet customer portal and passes the router login-page URL.
+2. After customer sign-in and successful Hotspot package activation, the portal requests a short-lived, single-use login ticket.
+3. The browser returns to the router login page. That page redeems the ticket over HTTPS, computes the RouterOS CHAP response locally with RouterOS `md5.js`, and submits the normal Hotspot login form.
+4. The reusable Hotspot password is never placed in the URL or returned to the portal application. It remains AES-GCM encrypted in D1.
 
-- The captive page supports existing RouterOS Hotspot username/password authentication using the standard RouterOS `md5.js` CHAP helper.
-- The sign-up/sign-in link opens the existing Mahim UltraNet customer portal.
-- Portal account credentials are separate from RouterOS Hotspot credentials. New signup collects a separate Hotspot password, stores it encrypted in D1, and queues RouterOS user creation after the Worker encryption secret and router enrollment are configured. RouterOS ACK is required before provisioning is marked active.
-- Do not expose RouterOS API ports 8728/8729 to the WAN.
-- Do not copy this template to the live router until it has been tested with a backup and a dedicated lab Hotspot user.
+## Required components
 
-## Exact unauthenticated portal hosts
+- Worker migration `0013_hotspot_login_tickets.sql` must be applied to the production D1 database before deploying the Worker.
+- Worker secret `HOTSPOT_CREDENTIAL_ENCRYPTION_KEY` must be configured.
+- Router Agent must be updated from `worker/routeros/mahim-ultranet-agent-v7.5-production.rsc`. The updated artifact only changes the password of an existing Hotspot user when its comment matches the same customer provisioning record.
+- Copy `hotspot/login.html` to the live router's `flash/hotspot/login.html`; keep the existing `flash/hotspot/md5.js` beside it.
+- Walled Garden must allow only the customer portal host and the exact Worker API host so the customer can sign in before Hotspot authentication.
 
-The customer portal and admin portal are both static pages on the same GitHub Pages hostname. The customer page is `/mahim-ultranet-portal/portal-app.html`; the admin page is `/mahim-ultranet-portal/admin-portal.html`. Both call the production Worker API. For a dedicated lab Hotspot test, allow only these exact hosts in the Hotspot Walled Garden (these entries do not install themselves on the live router):
+## RouterOS install safety
+
+Back up the router and export its configuration before replacing the live page or Agent. Keep the existing bypass entry for the operator's phone unchanged. Test with one dedicated customer account first; do not bulk-reset customer passwords.
+
+The current implementation is a code change only until the Worker, D1 migration, captive page, and Router Agent have each been deployed and verified. Existing customer credentials that were previously erased from D1 require a controlled one-customer reprovision before auto-login can work for that account.
+
+## Walled Garden entries
 
 ```routeros
 /ip hotspot walled-garden
 add action=allow dst-host=mahimultranet-code.github.io comment="Mahim UltraNet customer portal"
 /ip hotspot walled-garden
-add action=allow dst-host=mahim-ultranet-api-v2.mahimultranet.workers.dev comment="Mahim UltraNet staging API"
+add action=allow dst-host=mahim-ultranet-api-v2.mahimultranet.workers.dev comment="Mahim UltraNet API"
 ```
 
-Do not allow `github.com`, all of `github.io`, all of `workers.dev`, or arbitrary HTTPS destinations before authentication. The single GitHub Pages hostname serves both customer and admin pages; API authentication and admin authorization remain enforced by the Worker. APK downloads should happen after customer authentication.
-
-Static GitHub Pages hosting has no hosting charge on the public repository setup; the Cloudflare Worker/D1 API remains subject to applicable free-plan usage limits. Allowing these hosts makes the portal reachable before Hotspot login, but does not itself activate a package or create a RouterOS Hotspot user. Package activation still requires a correctly mapped customer, a working router agent, and successful RouterOS acknowledgement.
-
-## Lab install checklist
-
-1. Make a fresh RouterOS backup and export; confirm both files are retrievable.
-2. Create a dedicated test Hotspot user and test profile. Do not reuse a paying customer's account.
-3. Copy the contents of this folder into a separate copy of the Hotspot HTML directory; preserve the existing live files.
-4. Confirm the RouterOS-provided `md5.js` is present beside `login.html`.
-5. Configure the two exact Walled Garden hosts above on the lab Hotspot.
-6. Connect an Android phone and verify captive detection, portal loading, portal sign-up/login, existing Hotspot CHAP login, logout, and redirect behavior.
-7. Confirm that the customer portal account does not accidentally bypass Hotspot authentication.
-8. Remove the lab configuration after testing unless separately approved for rollout.
-
-## Still required for true first-time Wi-Fi onboarding
-
-The secure account-to-RouterOS provisioning flow is implemented in the feature branch, including encrypted credential storage, RouterOS user creation, idempotent ownership checks, and ACK-based completion. It still requires the `HOTSPOT_CREDENTIAL_ENCRYPTION_KEY` Worker secret, migration 0012, a configured/enrolled lab router, and physical-router tests before live customer use.
+Do not allow all of `github.io`, all of `workers.dev`, or arbitrary HTTPS hosts.
