@@ -4,6 +4,7 @@ import worker from "../src/index.js";
 import { encryptHotspotPassword, queuePendingHotspotProvisioning, queuePendingPackageActivations } from "../src/router-agent.js";
 
 const PORTAL_ORIGIN = "https://mahimultranet-code.github.io";
+const HOTSPOT_TEST_ENV = { HOTSPOT_CREDENTIAL_ENCRYPTION_KEY: "A".repeat(43) };
 
 test("health reports a connected staging database", async () => {
   const env = {
@@ -198,11 +199,14 @@ test("hotspot provisioning recovers an existing queued idempotent router job", a
     },
   };
 
-  const queued = await queuePendingHotspotProvisioning(db, 9, 41);
+  const queued = await queuePendingHotspotProvisioning(db, 9, 41, HOTSPOT_TEST_ENV);
   assert.equal(queued, 1);
-  assert.equal(updates.length, 2);
+  assert.equal(updates.length, 1);
   assert.match(updates[0].sql, /SET mikrotik_username = \\?/);
-  assert.deepEqual(updates[0].values, ["1700000041", null, null, 41]);
+  assert.equal(updates[0].values[0], "1700000041");
+  assert.ok(typeof updates[0].values[1] === "string" && updates[0].values[1].length > 20);
+  assert.ok(typeof updates[0].values[2] === "string" && updates[0].values[2].length === 16);
+  assert.equal(updates[0].values[3], 41);
   assert.match(updates[1].sql, /status = 'queued'/);
   assert.deepEqual(updates[1].values, [9, 41]);
 });
@@ -226,11 +230,14 @@ test("hotspot provisioning reconciles an already-applied router job and retains 
     },
   };
 
-  const queued = await queuePendingHotspotProvisioning(db, 9, 42);
+  const queued = await queuePendingHotspotProvisioning(db, 9, 42, HOTSPOT_TEST_ENV);
   assert.equal(queued, 0);
   assert.equal(updates.length, 2);
   assert.match(updates[0].sql, /SET mikrotik_username = \\?/);
-  assert.deepEqual(updates[0].values, ["1700000042", null, null, 42]);
+  assert.equal(updates[0].values[0], "1700000042");
+  assert.ok(typeof updates[0].values[1] === "string" && updates[0].values[1].length > 20);
+  assert.ok(typeof updates[0].values[2] === "string" && updates[0].values[2].length === 16);
+  assert.equal(updates[0].values[3], 42);
   assert.match(updates[1].sql, /status = 'active'/);
   assert.doesNotMatch(updates[1].sql, /password_ciphertext = ''/);
   assert.doesNotMatch(updates[1].sql, /password_iv = ''/);
