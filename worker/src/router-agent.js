@@ -84,7 +84,7 @@ export async function decryptHotspotPassword(env, ciphertext, iv) {
 
 export async function queuePendingHotspotProvisioning(db, routerId, customerId = null, env = null) {
   const rows = await db.prepare(
-    `SELECT hp.customer_id, c.mobile
+    `SELECT hp.customer_id, c.mobile, hp.password_ciphertext, hp.password_iv
      FROM hotspot_provisioning hp
      JOIN customers c ON c.id = hp.customer_id
      WHERE hp.status IN ('pending', 'queued') AND (? IS NULL OR hp.customer_id = ?)
@@ -101,12 +101,16 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
 
     // Keep the independently generated Hotspot password encrypted at rest.
     // It is exposed only to the authenticated router poll and one-time login-ticket redemption.
-    const encrypted = env ? await encryptHotspotPassword(env, username) : null;
+    const needsCredential = !row.password_ciphertext || !row.password_iv;
+    const hotspotPassword = env && needsCredential
+      ? encode64(crypto.getRandomValues(new Uint8Array(24)))
+      : null;
+    const encrypted = hotspotPassword ? await encryptHotspotPassword(env, hotspotPassword) : null;
     await db.prepare(
       `UPDATE hotspot_provisioning
        SET mikrotik_username = ?,
-           password_ciphertext = COALESCE(?, password_ciphertext),
-           password_iv = COALESCE(?, password_iv),
+           password_ciphertext = CASE WHEN password_ciphertext IS NULL OR password_ciphertext = '' THEN COALESCE(?, password_ciphertext) ELSE password_ciphertext END,
+           password_iv = CASE WHEN password_iv IS NULL OR password_iv = '' THEN COALESCE(?, password_iv) ELSE password_iv END,
            updated_at = CURRENT_TIMESTAMP
        WHERE customer_id = ? AND status IN ('pending', 'queued')`,
     ).bind(username, encrypted?.ciphertext ?? null, encrypted?.iv ?? null, row.customer_id).run();
