@@ -279,6 +279,46 @@ export async function handleRouterAgent(request, env, url) {
       return response({ ok: true, router_key: routerKey, router_token: plainToken, queued_orders: 0, message: "store_token_securely_once_no_jobs_dispatched" }, 201);
     }
 
+    if (url.pathname === "/router/hotspot-credential-sync" && request.method === "POST") {
+      const router = await authenticate(request, env.DB);
+      if (!router) return response({ ok: false, error: "unauthorized" }, 401);
+      const body = await readBody(request);
+      const packageId = Number(body.customer_package_id);
+      const username = typeof body.username === "string" ? body.username.trim() : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      if (!Number.isSafeInteger(packageId) || packageId < 1 ||
+          !/^[A-Za-z0-9_.@-]{1,64}$/.test(username) ||
+          password.length < 1 || password.length > 128) {
+        return response({ ok: false, error: "invalid_credential_sync_payload" }, 400);
+      }
+      const target = await env.DB.prepare(
+        `SELECT cp.customer_id, cp.router_id, c.mobile
+         FROM customer_packages cp
+         JOIN customers c ON c.id = cp.customer_id
+         WHERE cp.id = ? AND cp.service_type = 'hotspot'
+           AND cp.status = 'pending' AND cp.router_id = ?
+         LIMIT 1`,
+      ).bind(packageId, router.id).first();
+      if (!target || !/^01[3-9]\\d{8}$/.test(target.mobile || "") ||
+          target.mobile.replace(/^0/, "") !== username) {
+        return response({ ok: false, error: "package_customer_mismatch" }, 403);
+      }
+      const encrypted = await encryptHotspotPassword(env, password);
+      await env.DB.prepare(
+        `INSERT INTO hotspot_provisioning
+           (customer_id, mikrotik_username, password_ciphertext, password_iv, status, router_id)
+         VALUES (?, ?, ?, ?, 'active', ?)
+         ON CONFLICT(customer_id) DO UPDATE SET
+           mikrotik_username = excluded.mikrotik_username,
+           password_ciphertext = excluded.password_ciphertext,
+           password_iv = excluded.password_iv,
+           status = 'active',
+           router_id = excluded.router_id,
+           updated_at = CURRENT_TIMESTAMP`,
+      ).bind(target.customer_id, username, encrypted.ciphertext, encrypted.iv, router.id).run();
+      return response({ ok: true, synced: true, customer_id: Number(target.customer_id) });
+    }
+
     if (url.pathname === "/router/status" && request.method === "GET") {
       const router = await authenticate(request, env.DB);
       if (!router) return response({ ok: false, error: "unauthorized" }, 401);
