@@ -6,6 +6,7 @@ on:
       - "worker/**"
       - "portal-app.html"
       - "index.html"
+      - "admin-portal.html"
       - ".github/workflows/worker-validation.yml"
   push:
     branches:
@@ -52,7 +53,7 @@ jobs:
                       self.parts.append(''.join(self.current)); self.active = False
           out = Path('/tmp/portal-inline-js'); out.mkdir(exist_ok=True)
           count = 0
-          for html in ('portal-app.html', 'index.html'):
+          for html in ('portal-app.html', 'index.html', 'admin-portal.html'):
               parser = Scripts()
               parser.feed(Path(html).read_text(encoding='utf-8'))
               for script in parser.parts:
