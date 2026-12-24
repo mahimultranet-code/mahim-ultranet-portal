@@ -38,7 +38,14 @@
       if(!d.ok||typeof hexMD5!=="function")throw new Error("Hotspot CHAP প্রস্তুত নয়");
       var f=document.getElementById("login");
       f.elements.username.value=d.username;
-      f.elements.password.value=hexMD5("$(chap-id)"+d.password+"$(chap-challenge)");
+      var chapId="$(chap-id)";
+      var chapChallenge="$(chap-challenge)";
+      if(chapId!=="" && chapChallenge!==""){
+        if(typeof hexMD5!=="function")throw new Error("RouterOS CHAP library পাওয়া যায়নি");
+        f.elements.password.value=hexMD5(chapId+d.password+chapChallenge);
+      }else{
+        f.elements.password.value=d.password;
+      }
       f.submit();
       status("Wi-Fi সংযোগ সম্পন্ন হচ্ছে…");
     })
