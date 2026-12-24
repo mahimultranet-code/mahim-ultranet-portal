@@ -51,6 +51,16 @@
         } else={
             :if ([:len $userIds] = 0) do={ :error "Existing Hotspot user missing"; }
             /ip hotspot user set ($userIds->0) profile=$profile disabled=no;
+            :if ([:typeof ($payload->"customer_package_id")] != "nil") do={
+                :local existingPassword [/ip hotspot user get ($userIds->0) password];
+                :if ([:len $existingPassword] < 1) do={ :error "Existing Hotspot password is unavailable for secure sync"; }
+                :local syncBody [:serialize to=json value={customer_package_id=($payload->"customer_package_id");username=$username;password=$existingPassword}];
+                :local syncHeaders {$mahimAuthHeader;"Content-Type: application/json"};
+                :local syncResult [/tool fetch url=($ultranetApiBase . "/router/hotspot-credential-sync") http-method=post http-header-field=$syncHeaders http-data=$syncBody check-certificate=yes output=user as-value];
+                :if (($syncResult->"status") != "finished") do={ :error "Hotspot credential sync request failed"; }
+                :local syncResponse [:deserialize from=json value=($syncResult->"data")];
+                :if (($syncResponse->"ok") != true || ($syncResponse->"synced") != true) do={ :error "Hotspot credential sync rejected"; }
+            }
         }
     } else={
         :if ($jobType = "activate_pppoe") do={
