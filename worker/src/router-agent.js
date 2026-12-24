@@ -101,23 +101,31 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
 
     // Keep the independently generated Hotspot password encrypted at rest.
     // It is exposed only to the authenticated router poll and one-time login-ticket redemption.
+    if (!env) throw new Error("hotspot_provisioning_environment_missing");
     const needsCredential = !row.password_ciphertext || !row.password_iv;
-    const hotspotPassword = env && needsCredential
+    const hotspotPassword = needsCredential
       ? encode64(crypto.getRandomValues(new Uint8Array(24)))
       : null;
     const encrypted = hotspotPassword ? await encryptHotspotPassword(env, hotspotPassword) : null;
+    const passwordCiphertext = encrypted?.ciphertext ?? row.password_ciphertext;
+    const passwordIv = encrypted?.iv ?? row.password_iv;
+    if (!passwordCiphertext || !passwordIv) throw new Error("hotspot_provisioning_credentials_missing");
+    // RouterOS must receive the clear password inside its authenticated, short-lived job
+    // so it can create the Hotspot user. Keep only the encrypted copy in D1.
+    const routerPassword = hotspotPassword ?? await decryptHotspotPassword(env, passwordCiphertext, passwordIv);
     await db.prepare(
       `UPDATE hotspot_provisioning
        SET mikrotik_username = ?,
-           password_ciphertext = CASE WHEN password_ciphertext IS NULL OR password_ciphertext = '' THEN COALESCE(?, password_ciphertext) ELSE password_ciphertext END,
-           password_iv = CASE WHEN password_iv IS NULL OR password_iv = '' THEN COALESCE(?, password_iv) ELSE password_iv END,
+           password_ciphertext = CASE WHEN password_ciphertext IS NULL OR password_ciphertext = '' THEN ? ELSE password_ciphertext END,
+           password_iv = CASE WHEN password_iv IS NULL OR password_iv = '' THEN ? ELSE password_iv END,
            updated_at = CURRENT_TIMESTAMP
        WHERE customer_id = ? AND status IN ('pending', 'queued')`,
-    ).bind(username, encrypted?.ciphertext ?? null, encrypted?.iv ?? null, row.customer_id).run();
+    ).bind(username, passwordCiphertext, passwordIv, row.customer_id).run();
 
     const payload = JSON.stringify({
       provisioning_id: Number(row.customer_id),
       username,
+      password: routerPassword,
       service_type: "hotspot",
       profile: "Mahim-Hotspot-5M",
       create_user: true,
