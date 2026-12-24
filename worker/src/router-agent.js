@@ -515,6 +515,14 @@ export async function handleRouterAgent(request, env, url) {
 
     return response({ ok: false, error: "not_found" }, 404);
   } catch (error) {
+    // Log only the route and sanitized error metadata. Never log headers, tokens,
+    // request bodies, or decrypted Hotspot credentials.
+    console.error("router_agent_error", {
+      path: url.pathname,
+      method: request.method,
+      name: typeof error?.name === "string" ? error.name.slice(0, 80) : "Error",
+      message: typeof error?.message === "string" ? error.message.slice(0, 240) : "unknown_error",
+    });
     if (error?.message === "payload_too_large") return response({ ok: false, error: "payload_too_large" }, 413);
     if (error instanceof SyntaxError) return response({ ok: false, error: "invalid_json" }, 400);
     return response({ ok: false, error: "internal_error" }, 500);
