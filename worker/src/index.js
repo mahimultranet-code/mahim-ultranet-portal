@@ -1306,9 +1306,11 @@ export default {
         ).bind(customerId).first();
         if (!provisioning) return fail("hotspot_provisioning_not_found", 404, cors);
         if (provisioning.status !== "active") return fail("hotspot_provisioning_not_active", 409, cors);
-        if (provisioning.password_ciphertext && provisioning.password_iv) {
-          return fail("hotspot_credentials_already_available", 409, cors);
-        }
+        const jobKey = "provision:hotspot:" + customerId;
+        const existingJob = await env.DB.prepare(
+          "SELECT id FROM router_jobs WHERE idempotency_key = ? AND router_id = ? AND status IN ('applied', 'failed', 'cancelled') LIMIT 1",
+        ).bind(jobKey, Number(provisioning.router_id)).first();
+        if (!existingJob) return fail("hotspot_reprovision_job_not_reusable", 409, cors);
         const username = typeof provisioning.mikrotik_username === "string" ? provisioning.mikrotik_username : "";
         if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(username)) return fail("invalid_mikrotik_username", 409, cors);
         const router = await env.DB.prepare(
@@ -1324,20 +1326,9 @@ export default {
         const updated = await env.DB.prepare(
           `UPDATE hotspot_provisioning
            SET password_ciphertext = ?, password_iv = ?, status = 'failed', updated_at = CURRENT_TIMESTAMP
-           WHERE customer_id = ? AND status = 'active'
-             AND (password_ciphertext IS NULL OR password_ciphertext = '' OR password_iv IS NULL OR password_iv = '')`,
+           WHERE customer_id = ? AND status = 'active'`,
         ).bind(encrypted.ciphertext, encrypted.iv, customerId).run();
         if (Number(updated.meta?.changes || 0) !== 1) return fail("hotspot_reprovision_conflict", 409, cors);
-        const jobKey = "provision:hotspot:" + customerId;
-        const existingJob = await env.DB.prepare(
-          "SELECT id FROM router_jobs WHERE idempotency_key = ? AND router_id = ? AND status IN ('applied', 'failed', 'cancelled') LIMIT 1",
-        ).bind(jobKey, Number(router.id)).first();
-        if (!existingJob) {
-          await env.DB.prepare(
-            "UPDATE hotspot_provisioning SET password_ciphertext = '', password_iv = '', status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'failed'",
-          ).bind(customerId).run();
-          return fail("hotspot_reprovision_job_not_reusable", 409, cors);
-        }
         const payload = JSON.stringify({
           provisioning_id: customerId,
           username,
@@ -1359,8 +1350,8 @@ export default {
           ]);
         } catch {
           await env.DB.prepare(
-            "UPDATE hotspot_provisioning SET password_ciphertext = '', password_iv = '', status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'queued'",
-          ).bind(customerId).run();
+            "UPDATE hotspot_provisioning SET password_ciphertext = ?, password_iv = ?, status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('failed', 'queued')",
+          ).bind(provisioning.password_ciphertext || '', provisioning.password_iv || '', customerId).run();
           return fail("hotspot_reprovision_queue_failed", 503, cors);
         }
         return json({ ok: true, customer_id: customerId, status: "queued_for_router" }, 202, cors);
