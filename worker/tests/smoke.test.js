@@ -207,7 +207,7 @@ test("hotspot provisioning recovers an existing queued idempotent router job", a
   assert.deepEqual(updates[1].values, [9, 41]);
 });
 
-test("hotspot provisioning reconciles an already-applied router job and erases its credential", async () => {
+test("hotspot provisioning reconciles an already-applied router job and retains encrypted credential", async () => {
   const updates = [];
   const db = {
     prepare(sql) {
@@ -232,8 +232,8 @@ test("hotspot provisioning reconciles an already-applied router job and erases i
   assert.match(updates[0].sql, /SET mikrotik_username = \\?/);
   assert.deepEqual(updates[0].values, ["1700000042", null, null, 42]);
   assert.match(updates[1].sql, /status = 'active'/);
-  assert.match(updates[1].sql, /password_ciphertext = ''/);
-  assert.match(updates[1].sql, /password_iv = ''/);
+  assert.doesNotMatch(updates[1].sql, /password_ciphertext = ''/);
+  assert.doesNotMatch(updates[1].sql, /password_iv = ''/);
 });
 
 test("pending package orders are automatically queued to the polling router", async () => {
@@ -270,6 +270,74 @@ test("Hotspot credentials are encrypted with a 32-byte AES-GCM key", async () =>
     encryptHotspotPassword({ HOTSPOT_CREDENTIAL_ENCRYPTION_KEY: "not-a-32-byte-key" }, cleartext),
     /credential_encryption_key_invalid/,
   );
+});
+
+
+test("captive RouterOS login ticket endpoint allows cross-origin preflight only on redemption", async () => {
+  const response = await worker.fetch(
+    new Request("https://staging.example/hotspot/login-ticket/redeem", {
+      method: "OPTIONS",
+      headers: { Origin: "http://192.168.88.1", "Access-Control-Request-Method": "POST" },
+    }),
+    {},
+  );
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.match(response.headers.get("access-control-allow-methods"), /POST/);
+});
+
+test("legacy Hotspot credential repair requires an authenticated admin session", async () => {
+  const response = await worker.fetch(
+    new Request("https://staging.example/admin/customers/16/hotspot-reprovision", {
+      method: "POST",
+      headers: { Origin: PORTAL_ORIGIN, "Content-Type": "application/json" },
+      body: "{}",
+    }),
+    { DB: {} },
+  );
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "unauthorized");
+});
+
+test("Hotspot login ticket redemption rejects malformed tickets without exposing credentials", async () => {
+  const response = await worker.fetch(
+    new Request("https://staging.example/hotspot/login-ticket/redeem", {
+      method: "POST",
+      headers: { Origin: "http://192.168.88.1", "Content-Type": "text/plain" },
+      body: "not-json",
+    }),
+    { DB: {} },
+  );
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.equal((await response.json()).error, "invalid_ticket");
+});
+
+test("Hotspot provisioning generates and retains a random encrypted credential when missing", async () => {
+  const updates = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            all: async () => ({ results: [{ customer_id: 43, mobile: "01700000043", password_ciphertext: "", password_iv: "" }] }),
+            first: async () => ({ router_id: 9, status: "queued" }),
+            run: async () => {
+              if (sql.includes("password_ciphertext = CASE")) updates.push({ sql, values });
+              return { meta: { changes: sql.startsWith("INSERT OR IGNORE INTO router_jobs") ? 0 : 1 } };
+            },
+          };
+        },
+      };
+    },
+  };
+  const key = Uint8Array.from({ length: 32 }, (_, index) => index + 2);
+  const base64url = btoa(String.fromCharCode(...key)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  await queuePendingHotspotProvisioning(db, 9, 43, { HOTSPOT_CREDENTIAL_ENCRYPTION_KEY: base64url });
+  assert.equal(updates.length, 1);
+  assert.ok(typeof updates[0].values[1] === "string" && updates[0].values[1].length > 20);
+  assert.ok(typeof updates[0].values[2] === "string" && updates[0].values[2].length === 16);
+  assert.notEqual(updates[0].values[1], "1700000043");
 });
 
 test("router enrollment registers the router but never dispatches pending customer jobs", async () => {

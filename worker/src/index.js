@@ -115,7 +115,7 @@ function clearSessionCookie() {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0`;
 }
 
-async function rateLimit(db, request, action, identity = "") {
+async function rateLimit(db, request, action, identity = "", maxAttempts = 8) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const key = await sha256(`${action}|${ip}|${identity}`);
   const now = Math.floor(Date.now() / 1000);
@@ -128,7 +128,7 @@ async function rateLimit(db, request, action, identity = "") {
        window_started_at = CASE WHEN window_started_at <= ? THEN ? ELSE window_started_at END`,
   ).bind(key, now, now - windowSeconds, now - windowSeconds, now).run();
   const row = await db.prepare("SELECT attempts FROM rate_limits WHERE rate_key = ?").bind(key).first();
-  return Number(row?.attempts || 0) <= 8;
+  return Number(row?.attempts || 0) <= maxAttempts;
 }
 
 async function createSession(db, customerId) {
@@ -174,6 +174,14 @@ export default {
     const cors = corsHeaders(request);
     const origin = request.headers.get("Origin");
 
+    if (url.pathname === "/hotspot/login-ticket/redeem" && request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-headers": "Content-Type",
+        "access-control-max-age": "60",
+      }});
+    }
     if (request.method === "OPTIONS") {
       if (origin !== ALLOWED_ORIGIN) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers: cors });
@@ -192,6 +200,7 @@ export default {
     const adminPaymentAction = url.pathname.match(/^\/admin\/payments\/(\d+)\/(approve|reject)$/);
     const adminWalletCreditAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/wallet-credit$/);
     const adminCustomerDeleteAction = url.pathname.match(/^\/admin\/customers\/(\d+)$/);
+    const adminHotspotReprovisionAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/hotspot-reprovision$/);
     const adminComplaintReply = url.pathname.match(/^\/admin\/complaints\/(\d+)\/reply$/);
     const adminComplaintAllowed = Boolean(adminComplaintReply);
     const adminPackageAction = url.pathname.match(/^\/admin\/packages\/(\d+)$/);
@@ -201,12 +210,13 @@ export default {
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/hotspot/login-ticket", "/hotspot/login-ticket/redeem", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !adminHotspotReprovisionAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
+    const isHotspotTicketRedeem = url.pathname === "/hotspot/login-ticket/redeem" && request.method === "POST";
     const allowOriginlessPublicRead = (origin === null || origin === "null") && request.method === "GET" && url.pathname === "/packages";
-    if (origin !== ALLOWED_ORIGIN && !allowOriginlessPublicRead) return fail("origin_not_allowed", 403, cors);
+    if (origin !== ALLOWED_ORIGIN && !allowOriginlessPublicRead && !isHotspotTicketRedeem) return fail("origin_not_allowed", 403, cors);
     if (!["GET", "POST", "DELETE"].includes(request.method)) return fail("method_not_allowed", 405, cors);
 
     try {
@@ -428,13 +438,12 @@ export default {
           return json({ ok: false, error: "too_many_attempts", retry_after_seconds: 900 }, 429, cors);
         }
 
-        // Hotspot login follows the requested policy: username is the 10-digit
-        // mobile without its leading zero, and the Hotspot password is identical.
-        // The portal account password remains separate. The Hotspot credential is
-        // encrypted before it is stored and is never returned to the browser.
+        // RouterOS Hotspot username is the mobile without its leading zero.
+        // Generate an independent high-entropy password; the portal password is separate.
+        // The Hotspot password is encrypted at rest and never returned to the portal.
         let encryptedHotspotPassword;
         try {
-          const hotspotPassword = mobile.replace(/^0/, "");
+          const hotspotPassword = randomToken(24);
           encryptedHotspotPassword = await encryptHotspotPassword(env, hotspotPassword);
         } catch (error) {
           const reason = error instanceof Error ? error.message : "unknown_encryption_error";
@@ -676,6 +685,71 @@ export default {
             ? "payment_deducted_router_activation_queued"
             : "payment_deducted_waiting_for_router_username_and_enrollment",
         }, 201, cors);
+      }
+
+      if (url.pathname === "/hotspot/login-ticket/redeem" && request.method === "POST") {
+        const raw = await request.text();
+        if (raw.length > 2048) return fail("invalid_ticket", 400, { "access-control-allow-origin": "*" });
+        let body;
+        try { body = JSON.parse(raw); } catch { return fail("invalid_ticket", 400, { "access-control-allow-origin": "*" }); }
+        const ticket = typeof body.ticket === "string" ? body.ticket : "";
+        if (!/^[A-Za-z0-9_-]{40,64}$/.test(ticket)) return fail("invalid_ticket", 400, { "access-control-allow-origin": "*" });
+        const redeemCors = { "access-control-allow-origin": "*", "vary": "Origin" };
+        if (!(await rateLimit(env.DB, request, "hotspot-ticket-redeem", "", 120))) {
+          return fail("too_many_attempts", 429, redeemCors);
+        }
+        const ticketHash = await sha256(ticket);
+        const now = new Date().toISOString();
+        const consumed = await env.DB.prepare(
+          "UPDATE hotspot_login_tickets SET consumed_at = ? WHERE ticket_hash = ? AND consumed_at IS NULL AND expires_at > ?",
+        ).bind(now, ticketHash, now).run();
+        if (Number(consumed.meta?.changes || 0) !== 1) return fail("ticket_expired_or_used", 410, redeemCors);
+        const credential = await env.DB.prepare(
+          `SELECT hp.mikrotik_username, hp.password_ciphertext, hp.password_iv
+           FROM hotspot_login_tickets t
+           JOIN hotspot_provisioning hp ON hp.customer_id = t.customer_id AND hp.router_id = t.router_id
+           JOIN customer_packages cp ON cp.customer_id = t.customer_id
+           WHERE t.ticket_hash = ? AND hp.status = 'active'
+             AND cp.service_type = 'hotspot' AND cp.status = 'active'
+             AND (cp.expires_at IS NULL OR cp.expires_at > ?)
+           ORDER BY cp.expires_at DESC LIMIT 1`,
+        ).bind(ticketHash, now).first();
+        if (!credential || !credential.password_ciphertext || !credential.password_iv) {
+          return fail("active_hotspot_access_not_found", 403, redeemCors);
+        }
+        try {
+          const { decryptHotspotPassword } = await import("./router-agent.js");
+          const hotspotPassword = await decryptHotspotPassword(env, credential.password_ciphertext, credential.password_iv);
+          return json({ ok: true, username: credential.mikrotik_username, password: hotspotPassword }, 200, redeemCors);
+        } catch {
+          return fail("hotspot_credentials_unavailable", 503, redeemCors);
+        }
+      }
+
+      if (url.pathname === "/hotspot/login-ticket" && request.method === "POST") {
+        const customer = await getSessionCustomer(env.DB, request);
+        if (!customer) return fail("unauthorized", 401, cors);
+        if (!(await rateLimit(env.DB, request, "hotspot-login-ticket", String(customer.id)))) {
+          return fail("too_many_attempts", 429, cors);
+        }
+        const active = await env.DB.prepare(
+          `SELECT hp.router_id
+           FROM hotspot_provisioning hp
+           JOIN customer_packages cp ON cp.customer_id = hp.customer_id
+           WHERE hp.customer_id = ? AND hp.status = 'active' AND hp.router_id IS NOT NULL
+             AND cp.service_type = 'hotspot' AND cp.status = 'active'
+             AND (cp.expires_at IS NULL OR cp.expires_at > ?)
+           ORDER BY cp.expires_at DESC LIMIT 1`,
+        ).bind(customer.id, new Date().toISOString()).first();
+        if (!active) return fail("active_hotspot_access_not_found", 403, cors);
+        const ticket = randomToken(32);
+        const ticketHash = await sha256(ticket);
+        const now = Date.now();
+        const expiresAt = new Date(now + 90_000).toISOString();
+        await env.DB.prepare(
+          "INSERT INTO hotspot_login_tickets (ticket_hash, customer_id, router_id, expires_at) VALUES (?, ?, ?, ?)",
+        ).bind(ticketHash, customer.id, Number(active.router_id), expiresAt).run();
+        return json({ ok: true, ticket, expires_at: expiresAt }, 201, cors);
       }
 
       if (url.pathname === "/packages/mine" && request.method === "GET") {
@@ -1214,6 +1288,84 @@ export default {
         return json({ ok: true, customer_id: id }, 200, cors);
       }
 
+      if (adminHotspotReprovisionAction && request.method === "POST") {
+        const admin = await getSessionCustomer(env.DB, request);
+        if (!admin) return fail("unauthorized", 401, cors);
+        if (admin.role !== "admin") return fail("forbidden", 403, cors);
+        const customerId = Number(adminHotspotReprovisionAction[1]);
+        if (!Number.isSafeInteger(customerId) || customerId < 1) return fail("invalid_customer_id", 400, cors);
+        if (!(await rateLimit(env.DB, request, "hotspot-reprovision", String(customerId)))) {
+          return fail("too_many_attempts", 429, cors);
+        }
+        const provisioning = await env.DB.prepare(
+          `SELECT hp.customer_id, hp.router_id, hp.status, hp.password_ciphertext, hp.password_iv,
+                  c.mikrotik_username
+           FROM hotspot_provisioning hp
+           JOIN customers c ON c.id = hp.customer_id
+           WHERE hp.customer_id = ? AND c.role = 'customer' LIMIT 1`,
+        ).bind(customerId).first();
+        if (!provisioning) return fail("hotspot_provisioning_not_found", 404, cors);
+        if (provisioning.status !== "active") return fail("hotspot_provisioning_not_active", 409, cors);
+        if (provisioning.password_ciphertext && provisioning.password_iv) {
+          return fail("hotspot_credentials_already_available", 409, cors);
+        }
+        const username = typeof provisioning.mikrotik_username === "string" ? provisioning.mikrotik_username : "";
+        if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(username)) return fail("invalid_mikrotik_username", 409, cors);
+        const router = await env.DB.prepare(
+          "SELECT id FROM routers WHERE id = ? AND enabled = 1 LIMIT 1",
+        ).bind(Number(provisioning.router_id)).first();
+        if (!router) return fail("router_not_connected", 409, cors);
+        let encrypted;
+        try {
+          encrypted = await encryptHotspotPassword(env, randomToken(24));
+        } catch {
+          return fail("hotspot_credentials_unavailable", 503, cors);
+        }
+        const updated = await env.DB.prepare(
+          `UPDATE hotspot_provisioning
+           SET password_ciphertext = ?, password_iv = ?, status = 'failed', updated_at = CURRENT_TIMESTAMP
+           WHERE customer_id = ? AND status = 'active'
+             AND (password_ciphertext IS NULL OR password_ciphertext = '' OR password_iv IS NULL OR password_iv = '')`,
+        ).bind(encrypted.ciphertext, encrypted.iv, customerId).run();
+        if (Number(updated.meta?.changes || 0) !== 1) return fail("hotspot_reprovision_conflict", 409, cors);
+        const jobKey = "provision:hotspot:" + customerId;
+        const existingJob = await env.DB.prepare(
+          "SELECT id FROM router_jobs WHERE idempotency_key = ? AND router_id = ? AND status IN ('applied', 'failed', 'cancelled') LIMIT 1",
+        ).bind(jobKey, Number(router.id)).first();
+        if (!existingJob) {
+          await env.DB.prepare(
+            "UPDATE hotspot_provisioning SET password_ciphertext = '', password_iv = '', status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'failed'",
+          ).bind(customerId).run();
+          return fail("hotspot_reprovision_job_not_reusable", 409, cors);
+        }
+        const payload = JSON.stringify({
+          provisioning_id: customerId,
+          username,
+          service_type: "hotspot",
+          profile: "Mahim-Hotspot-5M",
+          create_user: true,
+        });
+        try {
+          await env.DB.batch([
+            env.DB.prepare(
+              "UPDATE router_jobs SET status = 'queued', payload_json = ?, attempts = 0, lease_until = NULL, result_json = NULL, completed_at = NULL WHERE id = ? AND router_id = ? AND status IN ('applied', 'failed', 'cancelled')",
+            ).bind(payload, Number(existingJob.id), Number(router.id)),
+            env.DB.prepare(
+              "UPDATE hotspot_provisioning SET status = 'queued', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'failed'",
+            ).bind(customerId),
+            env.DB.prepare(
+              "INSERT INTO admin_logs (admin_id, action, details) VALUES (?, 'hotspot_credential_reprovision_queued', ?)",
+            ).bind(admin.id, "customer_id=" + customerId + "; router_id=" + router.id),
+          ]);
+        } catch {
+          await env.DB.prepare(
+            "UPDATE hotspot_provisioning SET password_ciphertext = '', password_iv = '', status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'queued'",
+          ).bind(customerId).run();
+          return fail("hotspot_reprovision_queue_failed", 503, cors);
+        }
+        return json({ ok: true, customer_id: customerId, status: "queued_for_router" }, 202, cors);
+      }
+
       if (url.pathname === "/admin/customers" && request.method === "GET") {
         const admin = await getSessionCustomer(env.DB, request);
         if (!admin) return fail("unauthorized", 401, cors);
@@ -1222,7 +1374,7 @@ export default {
         const rawLimit = Number(url.searchParams.get("limit") || 50);
         const limit = Number.isInteger(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 50;
         const result = await env.DB.prepare(
-          "SELECT c.id, c.name, c.mobile, c.email, c.is_verified, c.mikrotik_username, c.created_at, COALESCE(w.balance_taka, 0) AS balance_taka FROM customers c LEFT JOIN wallets w ON w.customer_id = c.id WHERE c.role = 'customer' AND (? = '' OR c.name LIKE '%' || ? || '%' OR c.mobile LIKE '%' || ? || '%') ORDER BY c.id DESC LIMIT ?",
+          "SELECT c.id, c.name, c.mobile, c.email, c.is_verified, c.mikrotik_username, c.created_at, COALESCE(w.balance_taka, 0) AS balance_taka, hp.customer_id AS hotspot_provisioning_exists, CASE WHEN hp.password_ciphertext IS NOT NULL AND hp.password_ciphertext <> '' AND hp.password_iv IS NOT NULL AND hp.password_iv <> '' THEN 1 ELSE 0 END AS hotspot_credential_available FROM customers c LEFT JOIN wallets w ON w.customer_id = c.id LEFT JOIN hotspot_provisioning hp ON hp.customer_id = c.id WHERE c.role = 'customer' AND (? = '' OR c.name LIKE '%' || ? || '%' OR c.mobile LIKE '%' || ? || '%') ORDER BY c.id DESC LIMIT ?",
         ).bind(search, search, search, limit).all();
         return json({ ok: true, customers: result.results || [] }, 200, cors);
       }

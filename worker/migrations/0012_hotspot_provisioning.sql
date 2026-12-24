@@ -1,4 +1,4 @@
--- Encrypted first-time Hotspot credentials; ciphertext is deleted after RouterOS ACK.
+-- Encrypted first-time Hotspot credentials; ciphertext is retained after RouterOS ACK for one-time auto-login ticket redemption.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS hotspot_provisioning (

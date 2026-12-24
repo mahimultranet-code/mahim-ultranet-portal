@@ -76,7 +76,7 @@ export async function encryptHotspotPassword(env, password) {
   return { ciphertext: encode64(new Uint8Array(encrypted)), iv: encode64(iv) };
 }
 
-async function decryptHotspotPassword(env, ciphertext, iv) {
+export async function decryptHotspotPassword(env, ciphertext, iv) {
   const key = await credentialKey(env);
   const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv: decode64(iv) }, key, decode64(ciphertext));
   return new TextDecoder().decode(clear);
@@ -84,7 +84,7 @@ async function decryptHotspotPassword(env, ciphertext, iv) {
 
 export async function queuePendingHotspotProvisioning(db, routerId, customerId = null, env = null) {
   const rows = await db.prepare(
-    `SELECT hp.customer_id, c.mobile
+    `SELECT hp.customer_id, c.mobile, hp.password_ciphertext, hp.password_iv
      FROM hotspot_provisioning hp
      JOIN customers c ON c.id = hp.customer_id
      WHERE hp.status IN ('pending', 'queued') AND (? IS NULL OR hp.customer_id = ?)
@@ -99,14 +99,18 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
       "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ?"
     ).bind(username, row.customer_id, mobile).run();
 
-    // The requested Hotspot credential policy is username=password. Keep the
-    // password encrypted at rest and expose it only to the authenticated router poll.
-    const encrypted = env ? await encryptHotspotPassword(env, username) : null;
+    // Keep the independently generated Hotspot password encrypted at rest.
+    // It is exposed only to the authenticated router poll and one-time login-ticket redemption.
+    const needsCredential = !row.password_ciphertext || !row.password_iv;
+    const hotspotPassword = env && needsCredential
+      ? encode64(crypto.getRandomValues(new Uint8Array(24)))
+      : null;
+    const encrypted = hotspotPassword ? await encryptHotspotPassword(env, hotspotPassword) : null;
     await db.prepare(
       `UPDATE hotspot_provisioning
        SET mikrotik_username = ?,
-           password_ciphertext = COALESCE(?, password_ciphertext),
-           password_iv = COALESCE(?, password_iv),
+           password_ciphertext = CASE WHEN password_ciphertext IS NULL OR password_ciphertext = '' THEN COALESCE(?, password_ciphertext) ELSE password_ciphertext END,
+           password_iv = CASE WHEN password_iv IS NULL OR password_iv = '' THEN COALESCE(?, password_iv) ELSE password_iv END,
            updated_at = CURRENT_TIMESTAMP
        WHERE customer_id = ? AND status IN ('pending', 'queued')`,
     ).bind(username, encrypted?.ciphertext ?? null, encrypted?.iv ?? null, row.customer_id).run();
@@ -140,7 +144,7 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
       if (Number(updated.meta?.changes || 0) === 1) queued++;
     } else if (job.status === "applied") {
       await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'active', password_ciphertext = '', password_iv = '', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
+        "UPDATE hotspot_provisioning SET status = 'active', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
       ).bind(routerId, row.customer_id).run();
     } else if (["failed", "cancelled"].includes(job.status)) {
       await db.prepare(
@@ -423,7 +427,7 @@ export async function handleRouterAgent(request, env, url) {
         ).bind(Number(jobPayload.duration_minutes), Number(jobPayload.customer_package_id), router.id).run();
       } else if (status === "applied" && jobPayload.create_user === true) {
         await env.DB.prepare(
-          "UPDATE hotspot_provisioning SET status = 'active', password_ciphertext = '', password_iv = '', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND router_id = ? AND status = 'queued'",
+          "UPDATE hotspot_provisioning SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND router_id = ? AND status = 'queued'",
         ).bind(Number(jobPayload.provisioning_id), router.id).run();
       } else if (status === "applied" && leasedJob.job_type === "disable_access") {
         await env.DB.prepare(
