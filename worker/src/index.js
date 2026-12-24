@@ -1323,7 +1323,7 @@ export default {
         }
         const updated = await env.DB.prepare(
           `UPDATE hotspot_provisioning
-           SET password_ciphertext = ?, password_iv = ?, status = 'queued', updated_at = CURRENT_TIMESTAMP
+           SET password_ciphertext = ?, password_iv = ?, status = 'failed', updated_at = CURRENT_TIMESTAMP
            WHERE customer_id = ? AND status = 'active'
              AND (password_ciphertext IS NULL OR password_ciphertext = '' OR password_iv IS NULL OR password_iv = '')`,
         ).bind(encrypted.ciphertext, encrypted.iv, customerId).run();
@@ -1334,7 +1334,7 @@ export default {
         ).bind(jobKey, Number(router.id)).first();
         if (!existingJob) {
           await env.DB.prepare(
-            "UPDATE hotspot_provisioning SET password_ciphertext = '', password_iv = '', status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'queued'",
+            "UPDATE hotspot_provisioning SET password_ciphertext = '', password_iv = '', status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'failed'",
           ).bind(customerId).run();
           return fail("hotspot_reprovision_job_not_reusable", 409, cors);
         }
@@ -1350,6 +1350,9 @@ export default {
             env.DB.prepare(
               "UPDATE router_jobs SET status = 'queued', payload_json = ?, attempts = 0, lease_until = NULL, result_json = NULL, completed_at = NULL WHERE id = ? AND router_id = ? AND status IN ('applied', 'failed', 'cancelled')",
             ).bind(payload, Number(existingJob.id), Number(router.id)),
+            env.DB.prepare(
+              "UPDATE hotspot_provisioning SET status = 'queued', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'failed'",
+            ).bind(customerId),
             env.DB.prepare(
               "INSERT INTO admin_logs (admin_id, action, details) VALUES (?, 'hotspot_credential_reprovision_queued', ?)",
             ).bind(admin.id, "customer_id=" + customerId + "; router_id=" + router.id),
