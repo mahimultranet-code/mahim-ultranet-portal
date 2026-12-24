@@ -1337,12 +1337,14 @@ export default {
           create_user: true,
         });
         try {
-          await env.DB.prepare(
-            "INSERT INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, 'activate_hotspot', ?, ?)",
-          ).bind(Number(router.id), payload, jobKey).run();
-          await env.DB.prepare(
-            "INSERT INTO admin_logs (admin_id, action, details) VALUES (?, 'hotspot_credential_reprovision_queued', ?)",
-          ).bind(admin.id, "customer_id=" + customerId + "; router_id=" + router.id).run();
+          await env.DB.batch([
+            env.DB.prepare(
+              "INSERT INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, 'activate_hotspot', ?, ?)",
+            ).bind(Number(router.id), payload, jobKey),
+            env.DB.prepare(
+              "INSERT INTO admin_logs (admin_id, action, details) VALUES (?, 'hotspot_credential_reprovision_queued', ?)",
+            ).bind(admin.id, "customer_id=" + customerId + "; router_id=" + router.id),
+          ]);
         } catch {
           await env.DB.prepare(
             "UPDATE hotspot_provisioning SET password_ciphertext = '', password_iv = '', status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'queued'",
