@@ -201,7 +201,7 @@ export default {
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/hotspot/credentials", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
@@ -676,6 +676,32 @@ export default {
             ? "payment_deducted_router_activation_queued"
             : "payment_deducted_waiting_for_router_username_and_enrollment",
         }, 201, cors);
+      }
+
+      if (url.pathname === "/hotspot/credentials" && request.method === "GET") {
+        const customer = await getSessionCustomer(env.DB, request);
+        if (!customer) return fail("unauthorized", 401, cors);
+        if (!(await rateLimit(env.DB, request, "hotspot-credentials", String(customer.id)))) {
+          return fail("too_many_attempts", 429, cors);
+        }
+        const activePackage = await env.DB.prepare(
+          "SELECT 1 AS active FROM customer_packages WHERE customer_id = ? AND service_type = 'hotspot' AND status = 'active' AND (expires_at IS NULL OR expires_at > ?) LIMIT 1",
+        ).bind(customer.id, new Date().toISOString()).first();
+        if (!activePackage) return fail("active_hotspot_package_required", 403, cors);
+        const credential = await env.DB.prepare(
+          "SELECT mikrotik_username, password_ciphertext, password_iv FROM hotspot_provisioning WHERE customer_id = ? AND status = 'active' LIMIT 1",
+        ).bind(customer.id).first();
+        if (!credential || !credential.password_ciphertext || !credential.password_iv) {
+          return fail("hotspot_credentials_not_available_reprovision_required", 409, cors);
+        }
+        let hotspotPassword;
+        try {
+          const { decryptHotspotPassword } = await import("./router-agent.js");
+          hotspotPassword = await decryptHotspotPassword(env, credential.password_ciphertext, credential.password_iv);
+        } catch {
+          return fail("hotspot_credentials_unavailable", 503, cors);
+        }
+        return json({ ok: true, username: credential.mikrotik_username, password: hotspotPassword }, 200, cors);
       }
 
       if (url.pathname === "/packages/mine" && request.method === "GET") {
