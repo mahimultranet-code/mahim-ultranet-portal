@@ -99,8 +99,8 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
       "UPDATE customers SET mikrotik_username = ? WHERE id = ? AND mobile = ?"
     ).bind(username, row.customer_id, mobile).run();
 
-    // The requested Hotspot credential policy is username=password. Keep the
-    // password encrypted at rest and expose it only to the authenticated router poll.
+    // Keep the independently generated Hotspot password encrypted at rest.
+    // It is exposed only to the authenticated router poll and one-time login-ticket redemption.
     const encrypted = env ? await encryptHotspotPassword(env, username) : null;
     await db.prepare(
       `UPDATE hotspot_provisioning
