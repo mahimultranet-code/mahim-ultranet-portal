@@ -8,18 +8,40 @@
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;padding:22px;background:#071326;color:#f4f7ff;font:15px system-ui,"Noto Sans Bengali",sans-serif;display:grid;place-items:center}.card{width:min(440px,100%);padding:24px;border:1px solid #29496e;border-radius:22px;background:linear-gradient(145deg,#152b49,#0b1729);box-shadow:0 18px 50px #0006}h1{margin:0 0 6px;color:#bfdbfe}p{color:#b6c7dc;line-height:1.7;font-size:13px}.btn{display:block;width:100%;padding:13px;border:0;border-radius:12px;background:#3b82f6;color:white;font-weight:800;text-align:center;text-decoration:none;margin-top:10px}.secondary{background:#203b5d;border:1px solid #45678c}.error{color:#fecaca;font-size:13px}
 </style>
+<script src="md5.js"></script>
 </head>
 <body><main class="card">
 <h1>Mahim UltraNet</h1>
-<p>আপনার Wi-Fi সংযোগের জন্য Mahim UltraNet Customer Portal খোলা হচ্ছে। নতুন অ্যাকাউন্ট খুলুন, লগইন করুন অথবা রিচার্জ করে প্যাকেজ নিন।</p>
-$(if error)<p class="error">$(error)</p>$(endif)
-<a class="btn" href="https://mahimultranet-code.github.io/mahim-ultranet-portal/">Customer Portal খুলুন</a>
-<p>স্বয়ংক্রিয়ভাবে পোর্টাল না খুললে উপরের বোতামে চাপ দিন।</p>
+<p id="status">আপনার Wi-Fi সংযোগ প্রস্তুত করা হচ্ছে…</p>
+<a id="portal" class="btn" href="https://mahimultranet-code.github.io/mahim-ultranet-portal/?source=hotspot">Customer Portal খুলুন</a>
+<form id="login" method="post" action="$(link-login-only)">
+<input type="hidden" name="username"><input type="hidden" name="password"><input type="hidden" name="dst" value="$(link-orig)"><input type="hidden" name="popup" value="true">
+</form>
 </main>
 <script>
 (function(){
+  var api="https://mahim-ultranet-api-v2.mahimultranet.workers.dev";
   var portal="https://mahimultranet-code.github.io/mahim-ultranet-portal/?source=hotspot";
-  window.setTimeout(function(){window.location.replace(portal);},700);
+  var loginUrl="$(link-login)";
+  var p=new URLSearchParams();
+  p.set("source","hotspot");
+  p.set("return",loginUrl);
+  document.getElementById("portal").href=portal+"&return="+encodeURIComponent(loginUrl);
+  var ticket=new URLSearchParams(location.search).get("ultranet_ticket");
+  function status(t){document.getElementById("status").textContent=t;}
+  if(!ticket){status("ইন্টারনেট প্যাকেজ কিনতে বা অ্যাকাউন্টে লগইন করতে Customer Portal খুলুন।");return;}
+  status("প্যাকেজ সক্রিয় হয়েছে। Wi-Fi-তে সংযোগ করা হচ্ছে…");
+  fetch(api+"/hotspot/login-ticket/redeem",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({ticket:ticket}),cache:"no-store"})
+    .then(function(r){if(!r.ok)throw new Error("টিকিটের মেয়াদ শেষ বা প্যাকেজ এখনো সক্রিয় হয়নি");return r.json();})
+    .then(function(d){
+      if(!d.ok||typeof hexMD5!=="function")throw new Error("Hotspot CHAP প্রস্তুত নয়");
+      var f=document.getElementById("login");
+      f.elements.username.value=d.username;
+      f.elements.password.value=hexMD5("$(chap-id)"+d.password+"$(chap-challenge)");
+      f.submit();
+      status("Wi-Fi সংযোগ সম্পন্ন হচ্ছে…");
+    })
+    .catch(function(e){status(e.message+"। আবার Customer Portal খুলুন।");});
 })();
 </script>
 </body></html>
