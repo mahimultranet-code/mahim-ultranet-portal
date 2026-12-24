@@ -3,7 +3,7 @@
 :global ultranetRouterToken;
 :if ([:typeof $ultranetRouterToken] != "str" || [:len $ultranetRouterToken] < 40) do={ :error "Router token is not loaded; no changes made"; }
 
-# Updates only the existing Agent source and policy. Does not alter token init, token, scheduler, users, or network settings.
+# Updates only the existing Agent source and policy, then creates/enables its 30-second scheduler. Preserves token, users, profiles, and network settings.
 :global ultranetRouterToken;
 :if ([:typeof $ultranetRouterToken] != "str" || [:len $ultranetRouterToken] < 40) do={ :error "Router token global missing; no changes made"; }
 :local agentIds [/system script find where name="MahimUltraNetAgent"];
