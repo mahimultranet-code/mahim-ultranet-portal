@@ -286,6 +286,19 @@ test("captive RouterOS login ticket endpoint allows cross-origin preflight only 
   assert.match(response.headers.get("access-control-allow-methods"), /POST/);
 });
 
+test("legacy Hotspot credential repair requires an authenticated admin session", async () => {
+  const response = await worker.fetch(
+    new Request("https://staging.example/admin/customers/16/hotspot-reprovision", {
+      method: "POST",
+      headers: { Origin: PORTAL_ORIGIN, "Content-Type": "application/json" },
+      body: "{}",
+    }),
+    { DB: {} },
+  );
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "unauthorized");
+});
+
 test("Hotspot login ticket redemption rejects malformed tickets without exposing credentials", async () => {
   const response = await worker.fetch(
     new Request("https://staging.example/hotspot/login-ticket/redeem", {
