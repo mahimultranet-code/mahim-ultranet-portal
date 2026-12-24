@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS package_vouchers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id INTEGER NOT NULL UNIQUE,
   customer_id INTEGER NOT NULL,
+  purchase_reference TEXT NOT NULL UNIQUE,
   voucher_hash TEXT NOT NULL UNIQUE,
   voucher_ciphertext TEXT NOT NULL,
   voucher_iv TEXT NOT NULL,
