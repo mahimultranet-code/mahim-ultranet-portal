@@ -115,7 +115,7 @@ function clearSessionCookie() {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0`;
 }
 
-async function rateLimit(db, request, action, identity = "") {
+async function rateLimit(db, request, action, identity = "", maxAttempts = 8) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const key = await sha256(`${action}|${ip}|${identity}`);
   const now = Math.floor(Date.now() / 1000);
@@ -128,7 +128,7 @@ async function rateLimit(db, request, action, identity = "") {
        window_started_at = CASE WHEN window_started_at <= ? THEN ? ELSE window_started_at END`,
   ).bind(key, now, now - windowSeconds, now - windowSeconds, now).run();
   const row = await db.prepare("SELECT attempts FROM rate_limits WHERE rate_key = ?").bind(key).first();
-  return Number(row?.attempts || 0) <= 8;
+  return Number(row?.attempts || 0) <= maxAttempts;
 }
 
 async function createSession(db, customerId) {
@@ -695,7 +695,7 @@ export default {
         const ticket = typeof body.ticket === "string" ? body.ticket : "";
         if (!/^[A-Za-z0-9_-]{40,64}$/.test(ticket)) return fail("invalid_ticket", 400, { "access-control-allow-origin": "*" });
         const redeemCors = { "access-control-allow-origin": "*", "vary": "Origin" };
-        if (!(await rateLimit(env.DB, request, "hotspot-ticket-redeem"))) {
+        if (!(await rateLimit(env.DB, request, "hotspot-ticket-redeem", "", 120))) {
           return fail("too_many_attempts", 429, redeemCors);
         }
         const ticketHash = await sha256(ticket);
