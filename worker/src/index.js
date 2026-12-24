@@ -1328,7 +1328,16 @@ export default {
              AND (password_ciphertext IS NULL OR password_ciphertext = '' OR password_iv IS NULL OR password_iv = '')`,
         ).bind(encrypted.ciphertext, encrypted.iv, customerId).run();
         if (Number(updated.meta?.changes || 0) !== 1) return fail("hotspot_reprovision_conflict", 409, cors);
-        const jobKey = "hotspot-reprovision:" + customerId + ":" + randomToken(9);
+        const jobKey = "provision:hotspot:" + customerId;
+        const existingJob = await env.DB.prepare(
+          "SELECT id FROM router_jobs WHERE idempotency_key = ? AND router_id = ? AND status IN ('applied', 'failed', 'cancelled') LIMIT 1",
+        ).bind(jobKey, Number(router.id)).first();
+        if (!existingJob) {
+          await env.DB.prepare(
+            "UPDATE hotspot_provisioning SET password_ciphertext = '', password_iv = '', status = 'active', updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status = 'queued'",
+          ).bind(customerId).run();
+          return fail("hotspot_reprovision_job_not_reusable", 409, cors);
+        }
         const payload = JSON.stringify({
           provisioning_id: customerId,
           username,
@@ -1339,8 +1348,8 @@ export default {
         try {
           await env.DB.batch([
             env.DB.prepare(
-              "INSERT INTO router_jobs (router_id, job_type, payload_json, idempotency_key) VALUES (?, 'activate_hotspot', ?, ?)",
-            ).bind(Number(router.id), payload, jobKey),
+              "UPDATE router_jobs SET status = 'queued', payload_json = ?, attempts = 0, lease_until = NULL, result_json = NULL, completed_at = NULL WHERE id = ? AND router_id = ? AND status IN ('applied', 'failed', 'cancelled')",
+            ).bind(payload, Number(existingJob.id), Number(router.id)),
             env.DB.prepare(
               "INSERT INTO admin_logs (admin_id, action, details) VALUES (?, 'hotspot_credential_reprovision_queued', ?)",
             ).bind(admin.id, "customer_id=" + customerId + "; router_id=" + router.id),
