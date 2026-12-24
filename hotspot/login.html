@@ -1,25 +1,62 @@
 <!doctype html>
 <html lang="bn">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="cache-control" content="no-cache">
 <meta name="theme-color" content="#071326">
-<title>Mahim UltraNet Wi-Fi</title>
+<title>Mahim UltraNet Wi-Fi Login</title>
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:22px;background:#071326;color:#f4f7ff;font:15px system-ui,"Noto Sans Bengali",sans-serif;display:grid;place-items:center}.card{width:min(440px,100%);padding:24px;border:1px solid #29496e;border-radius:22px;background:linear-gradient(145deg,#152b49,#0b1729);box-shadow:0 18px 50px #0006}h1{margin:0 0 6px;color:#bfdbfe}p{color:#b6c7dc;line-height:1.7;font-size:13px}.btn{display:block;width:100%;padding:13px;border:0;border-radius:12px;background:#3b82f6;color:white;font-weight:800;text-align:center;text-decoration:none;margin-top:10px}.secondary{background:#203b5d;border:1px solid #45678c}.error{color:#fecaca;font-size:13px}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:22px;background:#071326;color:#f4f7ff;font:15px system-ui,"Noto Sans Bengali",sans-serif;display:grid;place-items:center}
+.card{width:min(440px,100%);padding:24px;border:1px solid #29496e;border-radius:22px;background:linear-gradient(145deg,#152b49,#0b1729);box-shadow:0 18px 50px #0006}
+h1{margin:0 0 8px;color:#bfdbfe}p{color:#b6c7dc;line-height:1.7;font-size:13px}
+label{display:block;margin:14px 0 6px;color:#dbeafe;font-size:13px}
+input{width:100%;padding:13px;border:1px solid #45678c;border-radius:10px;background:#071326;color:#fff;font:inherit}
+button,.btn{display:block;width:100%;padding:13px;border:0;border-radius:12px;background:#3b82f6;color:white;font-weight:800;text-align:center;text-decoration:none;margin-top:16px;cursor:pointer}
+.secondary{background:#203b5d;border:1px solid #45678c}
+.error{color:#fecaca;font-size:13px}
 </style>
-</head>
-<body><main class="card">
-<h1>Mahim UltraNet</h1>
-<p>আপনার Wi-Fi সংযোগের জন্য Mahim UltraNet Customer Portal খোলা হচ্ছে। নতুন অ্যাকাউন্ট খুলুন, লগইন করুন অথবা রিচার্জ করে প্যাকেজ নিন।</p>
-$(if error)<p class="error">$(error)</p>$(endif)
-<a class="btn" href="https://mahimultranet-code.github.io/mahim-ultranet-portal/">Customer Portal খুলুন</a>
-<p>স্বয়ংক্রিয়ভাবে পোর্টাল না খুললে উপরের বোতামে চাপ দিন।</p>
-</main>
+$(if chap-id)
+<script src="md5.js"></script>
 <script>
-(function(){
-  var portal="https://mahimultranet-code.github.io/mahim-ultranet-portal/?source=hotspot";
-  window.setTimeout(function(){window.location.replace(portal);},700);
-})();
+function doLogin(){
+  document.sendin.username.value=document.login.username.value;
+  document.sendin.password.value=hexMD5('$(chap-id)'+document.login.password.value+'$(chap-challenge)');
+  document.sendin.submit();
+  return false;
+}
 </script>
-</body></html>
+$(endif)
+</head>
+<body>
+<main class="card">
+<h1>Mahim UltraNet</h1>
+<p>ইন্টারনেট ব্যবহার করতে আপনার MikroTik Hotspot Username ও Password দিয়ে লগইন করুন। পোর্টাল অ্যাকাউন্টের পাসওয়ার্ড এখানে ব্যবহার করবেন না, যদি না সেটিই আপনার Hotspot পাসওয়ার্ড হয়।</p>
+$(if error)
+<p class="error">$(error)</p>
+$(endif)
+$(if chap-id)
+<form name="sendin" action="$(link-login-only)" method="post">
+<input type="hidden" name="username">
+<input type="hidden" name="password">
+<input type="hidden" name="dst" value="$(link-orig)">
+<input type="hidden" name="popup" value="true">
+</form>
+<form name="login" action="$(link-login-only)" method="post" onsubmit="return doLogin()">
+$(else)
+<form name="login" action="$(link-login-only)" method="post">
+<input type="hidden" name="dst" value="$(link-orig)">
+<input type="hidden" name="popup" value="true">
+$(endif)
+<label for="username">Hotspot Username</label>
+<input id="username" name="username" type="text" value="$(username)" autocomplete="username" required>
+<label for="password">Hotspot Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+<button type="submit">ইন্টারনেট চালু করুন / লগইন</button>
+</form>
+<a class="btn secondary" href="https://mahimultranet-code.github.io/mahim-ultranet-portal/?source=hotspot">Customer Portal / প্যাকেজ কিনুন</a>
+<p>প্যাকেজ কেনার পর এই পেজে ফিরে এসে Hotspot Username ও Password দিয়ে লগইন করুন।</p>
+</main>
+</body>
+</html>
