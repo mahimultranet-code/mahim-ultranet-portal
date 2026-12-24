@@ -1327,8 +1327,8 @@ export default {
            WHERE hp.customer_id = ? AND c.role = 'customer' LIMIT 1`,
         ).bind(customerId).first();
         if (!provisioning) return fail("hotspot_provisioning_not_found", 404, cors);
-        if (provisioning.status !== "active") return fail("hotspot_provisioning_not_active", 409, cors);
-        const jobKey = "provision:hotspot:" + customerId;
+        if (!["active", "failed"].includes(provisioning.status)) return fail("hotspot_provisioning_not_reusable", 409, cors);
+        const jobKey = "provision:hotspot:v2:" + customerId;
         const existingJob = await env.DB.prepare(
           "SELECT id FROM router_jobs WHERE idempotency_key = ? AND router_id = ? AND status IN ('applied', 'failed', 'cancelled') LIMIT 1",
         ).bind(jobKey, Number(provisioning.router_id)).first();
