@@ -189,7 +189,7 @@ test("hotspot provisioning recovers an existing queued idempotent router job", a
             all: async () => ({ results: [{ customer_id: 41, mobile: "01700000041" }] }),
             first: async () => ({ router_id: 9, status: "queued" }),
             run: async () => {
-              if (sql.includes("password_ciphertext = CASE")) updates.push({ sql, values });
+              if (sql.startsWith("UPDATE hotspot_provisioning")) updates.push({ sql, values });
               return { meta: { changes: sql.startsWith("INSERT OR IGNORE INTO router_jobs") ? 0 : 1 } };
             },
           };
@@ -310,7 +310,7 @@ test("Hotspot provisioning generates and retains a random encrypted credential w
             all: async () => ({ results: [{ customer_id: 43, mobile: "01700000043", password_ciphertext: "", password_iv: "" }] }),
             first: async () => ({ router_id: 9, status: "queued" }),
             run: async () => {
-              if (sql.startsWith("UPDATE hotspot_provisioning")) updates.push({ sql, values });
+              if (sql.includes("password_ciphertext = CASE")) updates.push({ sql, values });
               return { meta: { changes: sql.startsWith("INSERT OR IGNORE INTO router_jobs") ? 0 : 1 } };
             },
           };
