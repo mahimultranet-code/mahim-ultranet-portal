@@ -156,7 +156,7 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
       ).bind(routerId, row.customer_id).run();
     } else if (["failed", "cancelled"].includes(job.status)) {
       await db.prepare(
-        "UPDATE hotspot_provisioning SET status = 'failed', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued')",
+        "UPDATE hotspot_provisioning SET status = 'failed', router_id = ?, updated_at = CURRENT_TIMESTAMP WHERE customer_id = ? AND status IN ('pending', 'queued', 'failed')",
       ).bind(routerId, row.customer_id).run();
     }
   }
