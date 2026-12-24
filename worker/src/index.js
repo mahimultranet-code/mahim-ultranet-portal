@@ -174,6 +174,14 @@ export default {
     const cors = corsHeaders(request);
     const origin = request.headers.get("Origin");
 
+    if (url.pathname === "/hotspot/login-ticket/redeem" && request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-headers": "Content-Type",
+        "access-control-max-age": "60",
+      }});
+    }
     if (request.method === "OPTIONS") {
       if (origin !== ALLOWED_ORIGIN) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers: cors });
@@ -201,12 +209,13 @@ export default {
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/hotspot/credentials", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/hotspot/login-ticket", "/hotspot/login-ticket/redeem", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
+    const isHotspotTicketRedeem = url.pathname === "/hotspot/login-ticket/redeem" && request.method === "POST";
     const allowOriginlessPublicRead = (origin === null || origin === "null") && request.method === "GET" && url.pathname === "/packages";
-    if (origin !== ALLOWED_ORIGIN && !allowOriginlessPublicRead) return fail("origin_not_allowed", 403, cors);
+    if (origin !== ALLOWED_ORIGIN && !allowOriginlessPublicRead && !isHotspotTicketRedeem) return fail("origin_not_allowed", 403, cors);
     if (!["GET", "POST", "DELETE"].includes(request.method)) return fail("method_not_allowed", 405, cors);
 
     try {
@@ -428,13 +437,12 @@ export default {
           return json({ ok: false, error: "too_many_attempts", retry_after_seconds: 900 }, 429, cors);
         }
 
-        // Hotspot login follows the requested policy: username is the 10-digit
-        // mobile without its leading zero, and the Hotspot password is identical.
-        // The portal account password remains separate. The Hotspot credential is
-        // encrypted before it is stored and is never returned to the browser.
+        // RouterOS Hotspot username is the mobile without its leading zero.
+        // Generate an independent high-entropy password; the portal password is separate.
+        // The Hotspot password is encrypted at rest and never returned to the portal.
         let encryptedHotspotPassword;
         try {
-          const hotspotPassword = mobile.replace(/^0/, "");
+          const hotspotPassword = randomToken(24);
           encryptedHotspotPassword = await encryptHotspotPassword(env, hotspotPassword);
         } catch (error) {
           const reason = error instanceof Error ? error.message : "unknown_encryption_error";
@@ -678,30 +686,69 @@ export default {
         }, 201, cors);
       }
 
-      if (url.pathname === "/hotspot/credentials" && request.method === "GET") {
-        const customer = await getSessionCustomer(env.DB, request);
-        if (!customer) return fail("unauthorized", 401, cors);
-        if (!(await rateLimit(env.DB, request, "hotspot-credentials", String(customer.id)))) {
-          return fail("too_many_attempts", 429, cors);
+      if (url.pathname === "/hotspot/login-ticket/redeem" && request.method === "POST") {
+        const raw = await request.text();
+        if (raw.length > 2048) return fail("invalid_ticket", 400, { "access-control-allow-origin": "*" });
+        let body;
+        try { body = JSON.parse(raw); } catch { return fail("invalid_ticket", 400, { "access-control-allow-origin": "*" }); }
+        const ticket = typeof body.ticket === "string" ? body.ticket : "";
+        if (!/^[A-Za-z0-9_-]{40,64}$/.test(ticket)) return fail("invalid_ticket", 400, { "access-control-allow-origin": "*" });
+        const redeemCors = { "access-control-allow-origin": "*", "vary": "Origin" };
+        if (!(await rateLimit(env.DB, request, "hotspot-ticket-redeem"))) {
+          return fail("too_many_attempts", 429, redeemCors);
         }
-        const activePackage = await env.DB.prepare(
-          "SELECT 1 AS active FROM customer_packages WHERE customer_id = ? AND service_type = 'hotspot' AND status = 'active' AND (expires_at IS NULL OR expires_at > ?) LIMIT 1",
-        ).bind(customer.id, new Date().toISOString()).first();
-        if (!activePackage) return fail("active_hotspot_package_required", 403, cors);
+        const ticketHash = await sha256(ticket);
+        const now = new Date().toISOString();
+        const consumed = await env.DB.prepare(
+          "UPDATE hotspot_login_tickets SET consumed_at = ? WHERE ticket_hash = ? AND consumed_at IS NULL AND expires_at > ?",
+        ).bind(now, ticketHash, now).run();
+        if (Number(consumed.meta?.changes || 0) !== 1) return fail("ticket_expired_or_used", 410, redeemCors);
         const credential = await env.DB.prepare(
-          "SELECT mikrotik_username, password_ciphertext, password_iv FROM hotspot_provisioning WHERE customer_id = ? AND status = 'active' LIMIT 1",
-        ).bind(customer.id).first();
+          `SELECT hp.mikrotik_username, hp.password_ciphertext, hp.password_iv
+           FROM hotspot_login_tickets t
+           JOIN hotspot_provisioning hp ON hp.customer_id = t.customer_id AND hp.router_id = t.router_id
+           JOIN customer_packages cp ON cp.customer_id = t.customer_id
+           WHERE t.ticket_hash = ? AND hp.status = 'active'
+             AND cp.service_type = 'hotspot' AND cp.status = 'active'
+             AND (cp.expires_at IS NULL OR cp.expires_at > ?)
+           ORDER BY cp.expires_at DESC LIMIT 1`,
+        ).bind(ticketHash, now).first();
         if (!credential || !credential.password_ciphertext || !credential.password_iv) {
-          return fail("hotspot_credentials_not_available_reprovision_required", 409, cors);
+          return fail("active_hotspot_access_not_found", 403, redeemCors);
         }
-        let hotspotPassword;
         try {
           const { decryptHotspotPassword } = await import("./router-agent.js");
-          hotspotPassword = await decryptHotspotPassword(env, credential.password_ciphertext, credential.password_iv);
+          const hotspotPassword = await decryptHotspotPassword(env, credential.password_ciphertext, credential.password_iv);
+          return json({ ok: true, username: credential.mikrotik_username, password: hotspotPassword }, 200, redeemCors);
         } catch {
-          return fail("hotspot_credentials_unavailable", 503, cors);
+          return fail("hotspot_credentials_unavailable", 503, redeemCors);
         }
-        return json({ ok: true, username: credential.mikrotik_username, password: hotspotPassword }, 200, cors);
+      }
+
+      if (url.pathname === "/hotspot/login-ticket" && request.method === "POST") {
+        const customer = await getSessionCustomer(env.DB, request);
+        if (!customer) return fail("unauthorized", 401, cors);
+        if (!(await rateLimit(env.DB, request, "hotspot-login-ticket", String(customer.id)))) {
+          return fail("too_many_attempts", 429, cors);
+        }
+        const active = await env.DB.prepare(
+          `SELECT hp.router_id
+           FROM hotspot_provisioning hp
+           JOIN customer_packages cp ON cp.customer_id = hp.customer_id
+           WHERE hp.customer_id = ? AND hp.status = 'active' AND hp.router_id IS NOT NULL
+             AND cp.service_type = 'hotspot' AND cp.status = 'active'
+             AND (cp.expires_at IS NULL OR cp.expires_at > ?)
+           ORDER BY cp.expires_at DESC LIMIT 1`,
+        ).bind(customer.id, new Date().toISOString()).first();
+        if (!active) return fail("active_hotspot_access_not_found", 403, cors);
+        const ticket = randomToken(32);
+        const ticketHash = await sha256(ticket);
+        const now = Date.now();
+        const expiresAt = new Date(now + 90_000).toISOString();
+        await env.DB.prepare(
+          "INSERT INTO hotspot_login_tickets (ticket_hash, customer_id, router_id, expires_at) VALUES (?, ?, ?, ?)",
+        ).bind(ticketHash, customer.id, Number(active.router_id), expiresAt).run();
+        return json({ ok: true, ticket, expires_at: expiresAt }, 201, cors);
       }
 
       if (url.pathname === "/packages/mine" && request.method === "GET") {
