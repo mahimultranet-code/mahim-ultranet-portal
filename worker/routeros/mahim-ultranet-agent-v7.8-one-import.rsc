@@ -103,7 +103,7 @@
 
 :local ackAuthHeader ("Authorization: Bearer " . $routerToken);
 :local ackHeaders {$ackAuthHeader;"Content-Type: application/json"};
-:local ackBody [:serialize to=json value={status=$resultStatus;details={message=$resultMessage}}];
+:local ackBody ("{\"status\":\"" . $resultStatus . "\"}");
 :local ackResult [/tool fetch url=($ultranetApiBase . "/router/jobs/" . $jobId . "/ack") http-method=post http-header-field=$ackHeaders http-data=$ackBody check-certificate=yes output=user as-value];
 :if (($ackResult->"status") != "finished") do={ :error "Job acknowledgement request failed"; }
 :local ackResponse [:deserialize from=json value=($ackResult->"data")];
