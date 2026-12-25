@@ -97,7 +97,7 @@ async function retryFailedJobOnce(db, idempotencyKey) {
          )
      WHERE idempotency_key = ?
        AND status = 'failed'
-       AND COALESCE(json_extract(result_json, '$.automatic_recovery_count'), 0) < 2`,
+       AND COALESCE(json_extract(result_json, '$.automatic_recovery_count'), 0) < 3`,
   ).bind(idempotencyKey).run();
   return Number(result.meta?.changes || 0) === 1;
 }
