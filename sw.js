@@ -1,5 +1,5 @@
 const CACHE="mahim-ultranet-shell-v4";
-const ASSETS=["./portal-app.html","./manifest.webmanifest","./icon.svg"];
+const ASSETS=["./index.html","./portal-app.html","./manifest.webmanifest","./icon.svg"];
 self.addEventListener("install",event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting()));
 });
@@ -15,7 +15,7 @@ self.addEventListener("fetch",event=>{
       const copy=response.clone();
       caches.open(CACHE).then(cache=>cache.put(request,copy));
       return response;
-    }).catch(()=>caches.match(request).then(cached=>cached||caches.match("./portal-app.html"))));
+    }).catch(()=>caches.match(request).then(cached=>cached||caches.match("./index.html"))));
     return;
   }
   event.respondWith(fetch(request).then(response=>{
