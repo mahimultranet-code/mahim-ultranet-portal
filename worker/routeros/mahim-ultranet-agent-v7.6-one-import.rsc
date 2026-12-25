@@ -100,13 +100,13 @@
     }
 } do={
     :set resultStatus "failed";
-    :set resultMessage "router command failed; check RouterOS log";
+    :set resultMessage ("RouterOS command failed: " . [:pick $jobError 0 180]);
     :log error ("Mahim UltraNet job " . $jobId . " failed: " . $jobError);
 }
 
 :local ackAuthHeader ("Authorization: Bearer " . $routerToken);
 :local ackHeaders {$ackAuthHeader;"Content-Type: application/json"};
-:local ackBody ("{\"status\":\"" . $resultStatus . "\",\"details\":{\"message\":\"" . $resultMessage . "\"}}");
+:local ackBody [:serialize to=json value={status=$resultStatus;details={message=$resultMessage}}];
 :local ackResult [/tool fetch url=($ultranetApiBase . "/router/jobs/" . $jobId . "/ack") http-method=post http-header-field=$ackHeaders http-data=$ackBody check-certificate=yes output=user as-value];
 :if (($ackResult->"status") != "finished") do={ :error "Job acknowledgement request failed"; }
 :local ackResponse [:deserialize from=json value=($ackResult->"data")];
