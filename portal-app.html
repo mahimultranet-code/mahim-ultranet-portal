@@ -71,6 +71,14 @@ a{color:#67e8f9}
 </style></head>
 <body><div class="wrap">
 <header class="brand"><svg class="brand-mark" viewBox="0 0 64 64" role="img" aria-label="Mahim UltraNet"><defs><linearGradient id="muGradient" x1="8" y1="8" x2="56" y2="56"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#4f46e5"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="18" fill="url(#muGradient)"/><path d="M15 45V20h7l10 14 10-14h7v25h-8V32L32 44 23 32v13z" fill="#fff"/></svg><div class="brand-copy"><strong>Mahim UltraNet</strong><small>INTERNET • CONNECTIVITY</small></div></header>
+<section class="panel" id="appInstallPanel" style="margin-top:12px">
+<h2>📲 অ্যাপ ইনস্টল ও ডাউনলোড</h2>
+<p>ফোনে অ্যাপের মতো ব্যবহার করতে ইনস্টল করুন, অথবা Android APK ডাউনলোড করুন।</p>
+<button class="btn hidden" id="installPwaButton" type="button">হোম স্ক্রিনে অ্যাপ ইনস্টল করুন</button>
+<a class="btn secondary" href="https://github.com/mahimultranet-code/mahim-ultranet-portal/releases/download/android-latest/app-customer-debug.apk">গ্রাহক অ্যাপ APK ডাউনলোড</a>
+<a class="btn secondary" href="https://github.com/mahimultranet-code/mahim-ultranet-portal/releases/download/android-latest/app-admin-debug.apk">অ্যাডমিন অ্যাপ APK ডাউনলোড</a>
+<p class="muted">ইনস্টল বাটন না এলে Chrome-এর ⋮ মেনু থেকে “Install app” বা “Add to Home screen” নির্বাচন করুন। APK ইনস্টলের সময় Android অনুমতি চাইতে পারে।</p>
+</section>
 <section id="auth">
 <div class="panel" id="welcomeChoice"><h1>Mahim UltraNet-এ স্বাগতম</h1><p>আপনার অ্যাকাউন্টে প্রবেশ করুন অথবা নতুন গ্রাহক অ্যাকাউন্ট তৈরি করুন।</p><button class="btn" id="choiceLogin">🔐 লগইন</button><button class="btn secondary" id="choiceRegister">＋ নতুন অ্যাকাউন্ট খুলুন</button><button class="link" id="choiceForgot" type="button" style="display:block;width:100%;margin-top:12px">পাসওয়ার্ড ভুলে গেছেন?</button><p class="muted" style="text-align:center;margin-top:14px">আগে থেকেই অ্যাকাউন্ট থাকলে লগইন করুন। নতুন গ্রাহক হলে অ্যাকাউন্ট খুলুন।</p></div>
 <div class="panel hidden" id="loginBox"><h1>স্বাগতম</h1><p>আপনার অ্যাকাউন্টে লগইন করুন</p>
@@ -179,5 +187,26 @@ $("hotspotTab").onclick=()=>{serviceFilter="hotspot";renderPackages()};$("pppoeT
 document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.page)));
 function safe(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 (async()=>{try{const d=await api("/auth/me");me=d.customer;showApp()}catch{showAuth()}})();
+let deferredInstallPrompt=null;
+const installPwaButton=document.getElementById("installPwaButton");
+window.addEventListener("beforeinstallprompt",event=>{
+  event.preventDefault();
+  deferredInstallPrompt=event;
+  installPwaButton?.classList.remove("hidden");
+});
+installPwaButton?.addEventListener("click",async()=>{
+  if(!deferredInstallPrompt)return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt=null;
+  installPwaButton.classList.add("hidden");
+});
+window.addEventListener("appinstalled",()=>{
+  deferredInstallPrompt=null;
+  installPwaButton?.classList.add("hidden");
+});
+if(window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone){
+  installPwaButton?.classList.add("hidden");
+}
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
 </script></body></html>
