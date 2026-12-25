@@ -16,7 +16,7 @@ android {
         customer {
             dimension 'portal'
             resValue 'string', 'app_name', 'Mahim UltraNet'
-            buildConfigField 'String', 'PORTAL_URL', '\"https://mahimultranet-code.github.io/mahim-ultranet-portal/portal-app.html\"'
+            buildConfigField 'String', 'PORTAL_URL', '\"https://mahimultranet-code.github.io/mahim-ultranet-portal/index.html\"'
         }
         admin {
             dimension 'portal'
