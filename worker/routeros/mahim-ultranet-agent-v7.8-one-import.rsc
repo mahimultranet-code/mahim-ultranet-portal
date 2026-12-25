@@ -1,4 +1,4 @@
-# Mahim UltraNet v7.8 ONE-IMPORT INSTALLER
+# Mahim UltraNet v7.9 ONE-IMPORT INSTALLER
 # Reads the already-enrolled token from flash/enroll-response.txt; does not print or expose it.
 :local tokenFileIds [/file find where name="flash/enroll-response.txt"];
 :if ([:len $tokenFileIds] = 0) do={ :error "Enrollment token file missing; Agent will retry next cycle"; }
@@ -21,8 +21,14 @@
 
 :local mahimAuthHeader ("Authorization: Bearer " . $routerToken);
 :local pollHeaders {$mahimAuthHeader};
-:local pollResult [/tool fetch url=($ultranetApiBase . "/router/poll") http-method=get http-header-field=$pollHeaders check-certificate=yes output=user as-value];
-:if (($pollResult->"status") != "finished") do={ :error "Router job poll failed"; }
+:local pollResult;
+:onerror pollError in={
+    :set pollResult [/tool fetch url=($ultranetApiBase . "/router/poll") http-method=get http-header-field=$pollHeaders check-certificate=yes output=user as-value];
+} do={
+    :log error ("Mahim UltraNet POLL HTTP failure: " . $pollError);
+    :return false;
+}
+:if (($pollResult->"status") != "finished") do={ :log error "Mahim UltraNet POLL did not finish"; :return false; }
 
 :local response [:deserialize from=json value=($pollResult->"data")];
 :if (($response->"ok") != true) do={ :error "Router job API returned an error"; }
@@ -104,10 +110,16 @@
 :local ackAuthHeader ("Authorization: Bearer " . $routerToken);
 :local ackHeaders {$ackAuthHeader;"Content-Type: application/json"};
 :local ackBody ("{\"status\":\"" . $resultStatus . "\"}");
-:local ackResult [/tool fetch url=($ultranetApiBase . "/router/jobs/" . $jobId . "/ack") http-method=post http-header-field=$ackHeaders http-data=$ackBody check-certificate=yes output=user as-value];
-:if (($ackResult->"status") != "finished") do={ :error "Job acknowledgement request failed"; }
+:local ackResult;
+:onerror ackError in={
+    :set ackResult [/tool fetch url=($ultranetApiBase . "/router/jobs/" . $jobId . "/ack") http-method=post http-header-field=$ackHeaders http-data=$ackBody check-certificate=yes output=user as-value];
+} do={
+    :log error ("Mahim UltraNet ACK HTTP failure for job " . $jobId . " (status " . $resultStatus . "): " . $ackError);
+    :return false;
+}
+:if (($ackResult->"status") != "finished") do={ :log error ("Mahim UltraNet ACK did not finish for job " . $jobId); :return false; }
 :local ackResponse [:deserialize from=json value=($ackResult->"data")];
-:if (($ackResponse->"ok") != true) do={ :error "Job acknowledgement rejected by API"; }
+:if (($ackResponse->"ok") != true) do={ :log error ("Mahim UltraNet ACK API rejected job " . $jobId . ": " . ($ackResponse->"error")); :return false; }
 
 }
 :local schedIds [/system scheduler find where name="MahimUltraNetAgent"];
@@ -116,5 +128,5 @@
 } else={
     /system scheduler set ($schedIds->0) interval=30s on-event="/system script run MahimUltraNetAgent" policy=read,write,test,ftp disabled=no;
 }
-:put "Mahim UltraNet v7.8 installed; 30-second scheduler enabled. Running one immediate poll.";
+:put "Mahim UltraNet v7.9 installed; 30-second scheduler enabled. Running one immediate poll.";
 /system script run MahimUltraNetAgent;
