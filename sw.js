@@ -1,4 +1,4 @@
-const CACHE="mahim-ultranet-shell-v4";
+const CACHE="mahim-ultranet-shell-v5";
 const ASSETS=["./index.html","./portal-app.html","./manifest.webmanifest","./icon.svg"];
 self.addEventListener("install",event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting()));
