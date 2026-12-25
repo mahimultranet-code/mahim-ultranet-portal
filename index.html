@@ -123,6 +123,61 @@ p,.muted{color:#64748b}.field label{color:#334b70}
 a{color:#0755c9}
 @media(max-width:380px){.brand-mark{width:50px;height:50px;flex-basis:50px}}
 
+
+/* Dark Blue Technology customer portal — visual-only layer */
+:root{color-scheme:dark;--bg:#030817;--panel:#0b1732;--line:#244a83;--cyan:#38d8ff;--muted:#a9bddc;--gold:#ffd166;--surface:#07142d;--accent:#087cf0}
+html{background:#030817}
+body{background:radial-gradient(ellipse at 12% 0%,#1249a955,transparent 36%),radial-gradient(ellipse at 95% 12%,#07598555,transparent 32%),radial-gradient(ellipse at 50% 100%,#1d4ed833,transparent 48%),#030817;color:#eff7ff}
+body:before{opacity:.3;background-image:linear-gradient(#5bbdff12 1px,transparent 1px),linear-gradient(90deg,#5bbdff12 1px,transparent 1px);background-size:30px 30px}
+.wrap{max-width:1120px;padding:22px 22px 112px}
+.brand{background:linear-gradient(110deg,#071631f5,#0a2854f2 58%,#07152ff5);border:1px solid #278be477;border-radius:22px;box-shadow:0 14px 42px #0008,0 0 30px #087cf033}
+.brand:after{background:#08b9ff77}.brand strong{color:#f5fbff;background:linear-gradient(90deg,#fff,#9deaff 60%,#9ebcff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}.brand small{color:#8ecdf4}
+.brand-mark{filter:drop-shadow(0 0 12px #0ea5e988)}
+.panel{background:linear-gradient(145deg,#10264aee,#07142df7 76%);border:1px solid #2b65a8aa;border-radius:22px;box-shadow:0 15px 38px #0007,inset 0 1px #ffffff12;backdrop-filter:blur(18px);color:#eff7ff}
+.panel:after{background:radial-gradient(circle,#0ea5e955,transparent 68%);width:190px;height:190px}
+.panel:hover{border-color:#39cfff;box-shadow:0 18px 45px #0009,0 0 26px #0891b222}
+h1{background:linear-gradient(95deg,#fff,#bcecff 65%,#a5baff);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+h2{color:#80e5ff;text-shadow:0 0 18px #0ea5e933}
+p,.muted{color:#a9bddc}.field label{color:#c6def5}
+.field input,.field select,.field textarea{background:#06132a;color:#f4faff;border-color:#315783;box-shadow:inset 0 1px 8px #0006}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:#38d8ff;box-shadow:0 0 0 3px #0ea5e533,0 0 20px #0ea5e522}
+.btn{background:linear-gradient(110deg,#087cf0,#0756c9 58%,#3730a3);border:1px solid #64caff99;box-shadow:0 8px 24px #0755c955,0 0 16px #0ea5e922}
+.btn:hover{filter:brightness(1.15);box-shadow:0 10px 30px #087cf077}
+.btn.secondary{background:linear-gradient(110deg,#102a50,#132044);border:1px solid #3e6b9d;color:#d8f2ff;box-shadow:inset 0 1px #ffffff10}
+.btn.danger{background:linear-gradient(110deg,#7f1d3a,#9f3157);color:#ffe4eb}
+.balance{color:#ffd166;text-shadow:0 0 22px #f59e0b44}
+.stat{background:linear-gradient(145deg,#102b50,#08152d);border:1px solid #2d6298;color:#eaf7ff;box-shadow:inset 0 1px #ffffff10}
+.stat b{color:#6ee7ff}.status{color:#4ade80;font-weight:850}
+.package{background:linear-gradient(145deg,#12315a,#08162e);border:1px solid #326da6;color:#f3f9ff;box-shadow:0 8px 25px #0005}
+.package b{color:#7ddcff}.package small{color:#abc3e1}
+.nav{width:min(900px,calc(100% - 24px));background:#06132aee;border:1px solid #2d5b8b;border-bottom:0;box-shadow:0 -12px 38px #0009,0 0 25px #087cf022;backdrop-filter:blur(22px)}
+.nav button{color:#a6bddb}.nav button.active{color:#9cecff;background:linear-gradient(135deg,#087cf055,#164e6399);box-shadow:inset 0 0 0 1px #38d8ff88,0 0 18px #0ea5e922}
+.notice{background:linear-gradient(100deg,#59451d66,#25304b88);border-left-color:#ffd166;color:#ffe8b0}
+.item{border-color:#24476f;color:#e7f3ff}.item small{color:#9eb7d7}
+a,.link{color:#54d8ff}
+#app>.row{padding:8px 4px 18px;align-items:center}
+#app>.row h1{font-size:clamp(23px,4vw,34px);margin:2px 0}
+#app>.row .btn{border-radius:13px}
+#homePage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#homePage>.panel,#homePage>.stats,#homePage>.notice{margin:0;min-width:0}
+#homePage>.panel:nth-child(1){background:radial-gradient(circle at 90% 5%,#0ea5e955,transparent 44%),linear-gradient(140deg,#123b70,#081a39 75%);border-color:#168de8;box-shadow:0 12px 35px #0755c933,inset 0 1px #ffffff18}
+#homePage>.panel:nth-child(1) .balance{font-size:clamp(32px,5vw,42px);color:#ffe08a}
+#homePage>.panel:nth-child(2){display:grid;grid-template-columns:1fr 1fr;gap:10px;background:transparent;border:0;box-shadow:none;padding:0}
+#homePage>.panel:nth-child(2):after{display:none}
+#homePage>.panel:nth-child(2) .stat{border-radius:18px;padding:18px}
+#homePage>.panel:nth-child(3),#homePage>.panel:nth-child(4){min-height:150px}
+#homePage>.notice{grid-column:1/-1}
+#homePage>.panel:nth-child(6),#homePage>.panel:nth-child(7),#homePage>.panel:nth-child(8){min-height:100%}
+#activePackage{color:#eff7ff}
+#auth .panel{background:linear-gradient(145deg,#10264aee,#07142df7);border-color:#2b65a8aa;box-shadow:0 18px 48px #0008,0 0 25px #087cf022}
+#auth .panel:first-child{background:radial-gradient(circle at 100% 0%,#0ea5e955,transparent 44%),linear-gradient(145deg,#12345f,#08152e)}
+#auth .panel p{color:#a9bddc}
+.toast{background:#dff7ff;color:#062143}
+@media(max-width:680px){.wrap{padding:14px 13px 108px}#homePage{grid-template-columns:1fr;gap:12px}#homePage>.notice{grid-column:auto}#homePage>.panel:nth-child(2){grid-template-columns:1fr 1fr}#app>.row{gap:8px}}
+@media(min-width:900px){.brand{margin-bottom:20px}.brand-mark{width:62px;height:62px;flex-basis:62px}#homePage>.panel{padding:21px}}
+@media(max-width:380px){.wrap{padding-left:10px;padding-right:10px}.panel{padding:14px}.nav button{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.brand,.panel{animation:none}}
+
 </style></head>
 <body><div class="wrap">
 <header class="brand"><svg class="brand-mark" viewBox="0 0 64 64" role="img" aria-label="Mahim UltraNet"><defs><linearGradient id="muLogo" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#087cf0"/><stop offset="1" stop-color="#092b91"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="18" fill="url(#muLogo)"/><path d="M10 44V25h6l16 17 16-17h6v19h-8V35L32 49 18 35v9z" fill="#fff"/><path d="M17 17q15-14 30 0M23 22q9-9 18 0" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M8 34q23-15 48-2" fill="none" stroke="#ef3340" stroke-width="3.5" stroke-linecap="round"/></svg><div class="brand-copy"><strong>Mahim UltraNet</strong><small>CONNECT BETTER • LIVE BETTER</small></div></header>
