@@ -265,7 +265,7 @@ test("pending package orders are automatically queued to the polling router", as
   assert.ok(statements.some((sql) => sql.includes("UPDATE customer_packages SET router_id")));
 });
 
-test("a terminal failed package job is automatically recovered only once", async () => {
+test("a terminal failed package job can be automatically recovered twice after bounded fixes", async () => {
   const statements = [];
   const db = {
     prepare(sql) {
@@ -293,6 +293,7 @@ test("a terminal failed package job is automatically recovered only once", async
   const queued = await queuePendingPackageActivations(db, 9);
   assert.equal(queued, 1);
   assert.ok(statements.some((sql) => sql.includes("automatic_recovery_count")));
+  assert.ok(statements.some((sql) => sql.includes("cp.router_id = ?")));
   assert.ok(statements.some((sql) => sql.includes("UPDATE customer_packages SET router_id")));
 });
 
