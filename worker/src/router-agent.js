@@ -82,6 +82,26 @@ export async function decryptHotspotPassword(env, ciphertext, iv) {
   return new TextDecoder().decode(clear);
 }
 
+async function retryFailedJobOnce(db, idempotencyKey) {
+  // A terminal failed job otherwise blocks its idempotency key forever.
+  // Recover it at most once automatically; subsequent failures stay visible for diagnosis.
+  const result = await db.prepare(
+    `UPDATE router_jobs
+     SET status = 'queued',
+         attempts = 0,
+         lease_until = NULL,
+         completed_at = NULL,
+         result_json = json_set(
+           CASE WHEN json_valid(result_json) THEN result_json ELSE '{}' END,
+           '$.automatic_recovery_count', 1
+         )
+     WHERE idempotency_key = ?
+       AND status = 'failed'
+       AND COALESCE(json_extract(result_json, '$.automatic_recovery_count'), 0) < 1`,
+  ).bind(idempotencyKey).run();
+  return Number(result.meta?.changes || 0) === 1;
+}
+
 export async function queuePendingHotspotProvisioning(db, routerId, customerId = null, env = null) {
   const rows = await db.prepare(
     `SELECT hp.customer_id, c.mobile, hp.password_ciphertext, hp.password_iv
@@ -142,6 +162,9 @@ export async function queuePendingHotspotProvisioning(db, routerId, customerId =
       job = await db.prepare(
         "SELECT router_id, status FROM router_jobs WHERE idempotency_key = ? LIMIT 1",
       ).bind(idempotencyKey).first();
+      if (job?.status === "failed" && await retryFailedJobOnce(db, idempotencyKey)) {
+        job = { ...job, status: "queued" };
+      }
     }
     if (!job || Number(job.router_id) !== Number(routerId)) continue;
 
@@ -213,6 +236,9 @@ export async function queuePendingPackageActivations(db, routerId) {
       job = await db.prepare(
         "SELECT router_id, status FROM router_jobs WHERE idempotency_key = ? LIMIT 1",
       ).bind(idempotencyKey).first();
+      if (job?.status === "failed" && await retryFailedJobOnce(db, idempotencyKey)) {
+        job = { ...job, status: "queued" };
+      }
     }
     if (!job || Number(job.router_id) !== Number(routerId) ||
         !["queued", "leased", "applied"].includes(job.status)) continue;
