@@ -1,4 +1,4 @@
-name: Customer Android APK
+name: Mahim UltraNet Android Apps
 
 on:
   workflow_dispatch:
@@ -9,10 +9,10 @@ on:
       - ".github/workflows/android-apk.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  build-customer:
+  build-android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,11 +23,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
-      - name: Build customer APK only
-        run: gradle --no-daemon :app:assembleCustomerDebug --project-dir android
-      - uses: actions/upload-artifact@v4
+      - name: Build customer and admin APKs
+        run: gradle --no-daemon :app:assembleCustomerDebug :app:assembleAdminDebug --project-dir android
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: MahimUltraNet-Customer-APK
-          path: android/app/build/outputs/apk/customer/debug/app-customer-debug.apk
+          name: Mahim-UltraNet-Android-APKs
+          path: |
+            android/app/build/outputs/apk/customer/debug/app-customer-debug.apk
+            android/app/build/outputs/apk/admin/debug/app-admin-debug.apk
           if-no-files-found: error
           retention-days: 90
+      - name: Publish latest APK downloads
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: Mahim UltraNet Android Apps
+          body: |
+            Latest Android APKs for Mahim UltraNet.
+            - app-customer-debug.apk: Customer portal app
+            - app-admin-debug.apk: Admin portal app
+          files: |
+            android/app/build/outputs/apk/customer/debug/app-customer-debug.apk
+            android/app/build/outputs/apk/admin/debug/app-admin-debug.apk
+          overwrite_files: true
+          make_latest: true
