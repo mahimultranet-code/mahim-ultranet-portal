@@ -265,6 +265,37 @@ test("pending package orders are automatically queued to the polling router", as
   assert.ok(statements.some((sql) => sql.includes("UPDATE customer_packages SET router_id")));
 });
 
+test("a terminal failed package job is automatically recovered only once", async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      statements.push(sql);
+      return {
+        all: async () => ({ results: [{
+          id: 89, service_type: "hotspot", speed_mbps: 5,
+          duration_minutes: 1440, customer_id: 41,
+          mobile: "01700000041", mikrotik_username: "1700000041",
+        }] }),
+        bind(...values) {
+          return {
+            first: async () => ({ router_id: 9, status: "failed" }),
+            run: async () => ({
+              meta: {
+                changes: sql.includes("json_set") ? 1
+                  : sql.startsWith("INSERT OR IGNORE INTO router_jobs") ? 0 : 1,
+              },
+            }),
+          };
+        },
+      };
+    },
+  };
+  const queued = await queuePendingPackageActivations(db, 9);
+  assert.equal(queued, 1);
+  assert.ok(statements.some((sql) => sql.includes("automatic_recovery_count")));
+  assert.ok(statements.some((sql) => sql.includes("UPDATE customer_packages SET router_id")));
+});
+
 test("Hotspot credentials are encrypted with a 32-byte AES-GCM key", async () => {
   const key = Uint8Array.from({ length: 32 }, (_, index) => index + 1);
   const base64url = btoa(String.fromCharCode(...key)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
