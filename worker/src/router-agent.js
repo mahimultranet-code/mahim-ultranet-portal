@@ -84,7 +84,7 @@ export async function decryptHotspotPassword(env, ciphertext, iv) {
 
 async function retryFailedJobOnce(db, idempotencyKey) {
   // A terminal failed job otherwise blocks its idempotency key forever.
-  // Recover it at most once automatically; subsequent failures stay visible for diagnosis.
+  // Permit two bounded recoveries so a corrected protocol contract can recover an older terminal job.
   const result = await db.prepare(
     `UPDATE router_jobs
      SET status = 'queued',
@@ -93,11 +93,11 @@ async function retryFailedJobOnce(db, idempotencyKey) {
          completed_at = NULL,
          result_json = json_set(
            CASE WHEN json_valid(result_json) THEN result_json ELSE '{}' END,
-           '$.automatic_recovery_count', 1
+           '$.automatic_recovery_count', COALESCE(json_extract(result_json, '$.automatic_recovery_count'), 0) + 1
          )
      WHERE idempotency_key = ?
        AND status = 'failed'
-       AND COALESCE(json_extract(result_json, '$.automatic_recovery_count'), 0) < 1`,
+       AND COALESCE(json_extract(result_json, '$.automatic_recovery_count'), 0) < 2`,
   ).bind(idempotencyKey).run();
   return Number(result.meta?.changes || 0) === 1;
 }
@@ -193,13 +193,13 @@ export async function queuePendingPackageActivations(db, routerId) {
      FROM customer_packages cp
      JOIN customers c ON c.id = cp.customer_id
      JOIN packages p ON p.id = cp.package_id
-     WHERE cp.status = 'pending' AND cp.router_id IS NULL
+     WHERE cp.status = 'pending' AND (cp.router_id IS NULL OR cp.router_id = ?)
        AND (cp.service_type <> 'hotspot' OR NOT EXISTS (
          SELECT 1 FROM hotspot_provisioning hp
          WHERE hp.customer_id = cp.customer_id AND hp.status IN ('pending', 'queued', 'failed')
        ))
      ORDER BY cp.id ASC LIMIT 100`,
-  ).all();
+  ).bind(routerId).all();
   let queued = 0;
   for (const row of rows.results || []) {
     let username = typeof row.mikrotik_username === "string" ? row.mikrotik_username.trim() : "";
@@ -220,6 +220,7 @@ export async function queuePendingPackageActivations(db, routerId) {
     const payload = JSON.stringify({
       customer_package_id: Number(row.id),
       username,
+      // RouterOS Agent requires an explicit service discriminator; keep it in every job.
       service_type: row.service_type,
       profile,
       speed_mbps: Number(row.speed_mbps),
@@ -451,11 +452,15 @@ export async function handleRouterAgent(request, env, url) {
       if (!leasedJob) return response({ ok: false, error: "job_not_leased_or_not_found" }, 409);
       let jobPayload;
       try { jobPayload = JSON.parse(leasedJob.payload_json); } catch { return response({ ok: false, error: "invalid_job_payload" }, 500); }
+      // Backward compatibility for already-queued jobs created before service_type was included.
+      const activationServiceType = jobPayload.service_type ||
+        (leasedJob.job_type === "activate_hotspot" ? "hotspot" :
+          leasedJob.job_type === "activate_pppoe" ? "pppoe" : null);
       if (status === "applied" && ["activate_hotspot", "activate_pppoe"].includes(leasedJob.job_type) && jobPayload.create_user !== true) {
         if (!Number.isSafeInteger(Number(jobPayload.customer_package_id)) ||
             !Number.isSafeInteger(Number(jobPayload.duration_minutes)) ||
             Number(jobPayload.duration_minutes) < 1 ||
-            !["hotspot", "pppoe"].includes(jobPayload.service_type)) {
+            !["hotspot", "pppoe"].includes(activationServiceType)) {
           return response({ ok: false, error: "invalid_activation_job_payload" }, 422);
         }
       }
