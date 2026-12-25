@@ -7,8 +7,8 @@ android {
         applicationId 'com.mahim.ultranet'
         minSdk 23
         targetSdk 35
-        versionCode 2
-        versionName '1.1.0'
+        versionCode 3
+        versionName '1.2.0'
     }
     buildFeatures { buildConfig true }
     flavorDimensions += 'portal'
@@ -16,7 +16,7 @@ android {
         customer {
             dimension 'portal'
             resValue 'string', 'app_name', 'Mahim UltraNet'
-            buildConfigField 'String', 'PORTAL_URL', '\"https://mahimultranet-code.github.io/mahim-ultranet-portal/portal-app.html\"'
+            buildConfigField 'String', 'PORTAL_URL', '\"https://mahimultranet-code.github.io/mahim-ultranet-portal/index.html\"'
         }
         admin {
             dimension 'portal'

@@ -86,7 +86,7 @@ a{color:#67e8f9}
 <div class="panel hidden" id="registerBox"><h1>নতুন অ্যাকাউন্ট</h1><p>সঠিক তথ্য দিয়ে নিবন্ধন করুন</p>
 <form id="registerForm"><div class="field"><label>পূর্ণ নাম</label><input name="name" required minlength="2" maxlength="80"></div><div class="field"><label>মোবাইল নম্বর</label><input name="mobile" type="tel" inputmode="numeric" autocomplete="tel" placeholder="01XXXXXXXXX" required pattern="01[3-9][0-9]{8}" maxlength="11" minlength="11" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,11)"><small class="muted" style="display:block;margin-top:6px">০১ দিয়ে শুরু করে ১১ সংখ্যার মোবাইল নম্বর লিখুন।</small></div><div class="field"><label>ইমেইল (ঐচ্ছিক)</label><input name="email" type="email"></div><div class="field"><label>পোর্টাল পাসওয়ার্ড (ঠিক ৮ অক্ষর)</label><div class="password-wrap"><input id="registerPassword" name="password" type="password" minlength="8" maxlength="8" autocomplete="new-password" required><button type="button" class="password-toggle" data-toggle-password aria-label="পাসওয়ার্ড দেখান" aria-pressed="false">👁️</button></div></div><div class="field"><label>পোর্টাল পাসওয়ার্ড নিশ্চিত করুন</label><div class="password-wrap"><input id="registerConfirmPassword" name="confirmPassword" type="password" minlength="8" maxlength="8" autocomplete="new-password" required><button type="button" class="password-toggle" data-toggle-password aria-label="পাসওয়ার্ড দেখান" aria-pressed="false">👁️</button></div><small id="passwordMatchStatus" aria-live="polite" style="display:block;margin-top:7px;font-weight:600"></small></div><div id="registerStatus" role="status" aria-live="polite" style="margin:10px 0;padding:10px;border-radius:10px;background:#f1f5f9;color:#0f172a;display:none"></div><button class="btn" id="registerSubmit" type="submit">অ্যাকাউন্ট তৈরি করুন</button></form><div class="links"><button class="link" id="showLogin">আগে থেকেই অ্যাকাউন্ট আছে? লগইন</button></div></div>
 </section>
-<section class="panel" style="margin-top:12px"><h2>📲 Android অ্যাপ</h2><p>Mahim UltraNet Android APK ডাউনলোড ও ইনস্টল করতে Releases পেজ দেখুন। নতুন APK প্রকাশ হলে এখানেই পাওয়া যাবে।</p><a class="btn secondary" href="https://github.com/mahimultranet-code/mahim-ultranet-portal/actions/runs/44535452471" target="_blank" rel="noopener">Android APK ডাউনলোড</a></section>
+<section class="panel" style="margin-top:12px"><h2>📲 Mahim UltraNet অ্যাপ</h2><p>ফোনে অ্যাপের মতো ব্যবহার করতে ইনস্টল করুন, অথবা Android APK ডাউনলোড করুন।</p><button class="btn secondary hidden" id="installPwaButton" type="button">হোম স্ক্রিনে অ্যাপ ইনস্টল করুন</button><a class="btn" href="https://github.com/mahimultranet-code/mahim-ultranet-portal/releases/download/android-latest/app-customer-debug.apk">গ্রাহক অ্যাপ ডাউনলোড (APK)</a><a class="btn secondary" href="https://github.com/mahimultranet-code/mahim-ultranet-portal/releases/download/android-latest/app-admin-debug.apk">অ্যাডমিন অ্যাপ ডাউনলোড (APK)</a><p class="muted">ইনস্টল বাটন না এলে Chrome-এর ⋮ মেনু থেকে “Install app” বা “Add to Home screen” নির্বাচন করুন। APK ইনস্টলের সময় Android অনুমতি চাইতে পারে।</p></section>
 <section id="app" class="hidden">
 <div class="row"><div><div class="muted">আসসালামু আলাইকুম,</div><h1 id="customerName">গ্রাহক</h1><small id="customerMobile" class="muted"></small></div><button class="btn secondary" style="width:auto;margin:0" id="logout">লগআউট</button></div>
 <div id="homePage">
@@ -230,5 +230,26 @@ $("hotspotTab").onclick=()=>{serviceFilter="hotspot";renderPackages()};$("pppoeT
 document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.page)));
 function safe(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 (async()=>{try{const d=await api("/auth/me");me=d.customer;showApp()}catch{showAuth()}})();
+let deferredInstallPrompt=null;
+const installPwaButton=document.getElementById("installPwaButton");
+window.addEventListener("beforeinstallprompt",event=>{
+  event.preventDefault();
+  deferredInstallPrompt=event;
+  installPwaButton?.classList.remove("hidden");
+});
+installPwaButton?.addEventListener("click",async()=>{
+  if(!deferredInstallPrompt)return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt=null;
+  installPwaButton.classList.add("hidden");
+});
+window.addEventListener("appinstalled",()=>{
+  deferredInstallPrompt=null;
+  installPwaButton?.classList.add("hidden");
+});
+if(window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone){
+  installPwaButton?.classList.add("hidden");
+}
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
 </script></body></html>
