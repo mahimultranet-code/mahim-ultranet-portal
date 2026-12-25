@@ -207,10 +207,11 @@ export default {
     const adminRouterUsernameAction = url.pathname.match(/^\/admin\/customers\/(\d+)\/mikrotik-username$/);
     const adminRouterToggleAction = url.pathname.match(/^\/admin\/routers\/(\d+)\/enabled$/);
     const adminPackageDispatchAction = url.pathname.match(/^\/admin\/package-orders\/(\d+)\/dispatch$/);
+    const adminPackageCancelAction = url.pathname.match(/^\/admin\/package-orders\/(\d+)\/cancel$/);
     const adminEmergencyAction = url.pathname.match(/^\/admin\/emergency\/(\d+)\/(approve|reject|activated)$/);
     const adminPasswordResetAction = url.pathname.match(/^\/admin\/password-resets\/(\d+)\/complete$/);
     const adminPackageAllowed = url.pathname === "/admin/packages" || Boolean(adminPackageAction);
-    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/hotspot/login-ticket", "/hotspot/login-ticket/redeem", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !adminHotspotReprovisionAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
+    if (!["/auth/register", "/auth/login", "/auth/me", "/auth/logout", "/wallet", "/wallet/transactions", "/packages", "/payments/request", "/payments/mine", "/admin/payments", "/packages/purchase", "/packages/mine", "/hotspot/login-ticket", "/hotspot/login-ticket/redeem", "/admin/bootstrap", "/admin/replace", "/admin/password-recovery", "/admin/dashboard", "/admin/routers", "/admin/customers", "/admin/package-orders", "/complaints", "/complaints/mine", "/admin/complaints", "/emergency/request", "/emergency/mine", "/admin/emergency", "/password-reset/request", "/admin/password-resets"].includes(url.pathname) && !adminPaymentAction && !adminWalletCreditAction && !adminComplaintAllowed && !adminPackageAllowed && !adminEmergencyAction && !adminPasswordResetAction && !adminRouterUsernameAction && !adminRouterToggleAction && !adminPackageDispatchAction && !adminPackageCancelAction && !adminHotspotReprovisionAction && !(adminCustomerDeleteAction && request.method === "DELETE")) {
       return fail("not_found", 404, cors);
     }
     if (!env.DB) return fail("service_unavailable", 503, cors);
@@ -981,6 +982,29 @@ export default {
         ]);
         if (Number(result?.[0]?.meta?.changes || 0) !== 1) return fail("package_not_found", 404, cors);
         return json({ ok: true, package_id: packageId, is_active: active }, 200, cors);
+      }
+
+      if (adminPackageCancelAction && request.method === "POST") {
+        const admin = await getSessionCustomer(env.DB, request);
+        if (!admin) return fail("unauthorized", 401, cors);
+        if (admin.role !== "admin") return fail("forbidden", 403, cors);
+        const packageOrderId = Number(adminPackageCancelAction[1]);
+        if (!Number.isSafeInteger(packageOrderId) || packageOrderId < 1) return fail("invalid_package_order_id", 400, cors);
+        if (!(await rateLimit(env.DB, request, "admin-package-cancel", String(admin.id)))) {
+          return fail("too_many_attempts", 429, cors);
+        }
+        const results = await env.DB.batch([
+          env.DB.prepare("UPDATE customer_packages SET status = 'rejected' WHERE id = ? AND status = 'pending' AND NOT EXISTS (SELECT 1 FROM router_jobs WHERE idempotency_key = 'activate:package:' || customer_packages.id AND status IN ('leased', 'applied'))").bind(packageOrderId),
+          env.DB.prepare("UPDATE router_jobs SET status = 'cancelled', completed_at = CURRENT_TIMESTAMP WHERE idempotency_key = 'activate:package:' || ? AND status IN ('queued', 'failed')").bind(packageOrderId),
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+          const current = await env.DB.prepare("SELECT status FROM customer_packages WHERE id = ? LIMIT 1").bind(packageOrderId).first();
+          if (!current) return fail("package_order_not_found", 404, cors);
+          if (current.status !== "pending") return fail("package_order_not_pending", 409, cors);
+          return fail("package_order_job_in_progress", 409, cors);
+        }
+        await env.DB.prepare("INSERT INTO admin_logs (admin_id, action, details) VALUES (?, 'package_order_cancelled', ?)").bind(admin.id, "package_order_id=" + packageOrderId).run();
+        return json({ ok: true, package_order_id: packageOrderId, status: "rejected" }, 200, cors);
       }
 
       if (adminPackageDispatchAction && request.method === "POST") {

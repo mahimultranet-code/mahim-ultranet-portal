@@ -139,6 +139,19 @@ test("router enrollment rate limit blocks excessive attempts", async () => {
 });
 
 
+test("package order cancellation requires an authenticated admin session", async () => {
+  const response = await worker.fetch(
+    new Request("https://staging.example/admin/package-orders/22/cancel", {
+      method: "POST",
+      headers: { Origin: PORTAL_ORIGIN, "Content-Type": "application/json" },
+      body: "{}",
+    }),
+    { DB: {} },
+  );
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "unauthorized");
+});
+
 test("admin cannot manually confirm emergency activation or create debt", async () => {
   let batchCalled = false;
   const db = {
