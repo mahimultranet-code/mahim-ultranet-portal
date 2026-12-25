@@ -243,17 +243,21 @@ test("hotspot provisioning reconciles an already-applied router job and retains 
   assert.doesNotMatch(updates[1].sql, /password_iv = ''/);
 });
 
-test("pending package orders are automatically queued to the polling router", async () => {
+test("pending package orders include service_type and are automatically queued to the polling router", async () => {
   const statements = [];
+  const insertedPayloads = [];
   const db = {
     prepare(sql) {
       statements.push(sql);
       return {
-        all: async () => ({ results: [{ id: 88, service_type: "hotspot", speed_mbps: 5, duration_minutes: 1440, customer_id: 41, mobile: "01700000041", mikrotik_username: "1700000041" }] }),
         bind(...values) {
           return {
+            all: async () => ({ results: [{ id: 88, service_type: "hotspot", speed_mbps: 5, duration_minutes: 1440, customer_id: 41, mobile: "01700000041", mikrotik_username: "1700000041" }] }),
             first: async () => null,
-            run: async () => ({ meta: { changes: 1 } }),
+            run: async () => {
+              if (sql.startsWith("INSERT OR IGNORE INTO router_jobs")) insertedPayloads.push(JSON.parse(values[2]));
+              return { meta: { changes: 1 } };
+            },
           };
         },
       };
@@ -261,23 +265,26 @@ test("pending package orders are automatically queued to the polling router", as
   };
   const queued = await queuePendingPackageActivations(db, 9);
   assert.equal(queued, 1);
+  assert.equal(insertedPayloads.length, 1);
+  assert.equal(insertedPayloads[0].service_type, "hotspot");
+  assert.ok(statements.some((sql) => sql.includes("cp.router_id = ?")));
   assert.ok(statements.some((sql) => sql.includes("INSERT OR IGNORE INTO router_jobs")));
   assert.ok(statements.some((sql) => sql.includes("UPDATE customer_packages SET router_id")));
 });
 
-test("a terminal failed package job can be automatically recovered twice after bounded fixes", async () => {
+test("a terminal failed package job is recovered within the bounded retry allowance", async () => {
   const statements = [];
   const db = {
     prepare(sql) {
       statements.push(sql);
       return {
-        all: async () => ({ results: [{
-          id: 89, service_type: "hotspot", speed_mbps: 5,
-          duration_minutes: 1440, customer_id: 41,
-          mobile: "01700000041", mikrotik_username: "1700000041",
-        }] }),
         bind(...values) {
           return {
+            all: async () => ({ results: [{
+              id: 89, service_type: "hotspot", speed_mbps: 5,
+              duration_minutes: 1440, customer_id: 41,
+              mobile: "01700000041", mikrotik_username: "1700000041",
+            }] }),
             first: async () => ({ router_id: 9, status: "failed" }),
             run: async () => ({
               meta: {
