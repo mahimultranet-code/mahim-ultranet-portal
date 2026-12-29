@@ -1,4 +1,4 @@
-// Customer APK build pipeline trigger; app configuration unchanged.
+// Customer APK build pipeline trigger; portal entry point aligned with android/README.md.
 plugins { id 'com.android.application' }
 android {
     namespace 'com.mahim.ultranet'
@@ -7,8 +7,8 @@ android {
         applicationId 'com.mahim.ultranet'
         minSdk 23
         targetSdk 35
-        versionCode 3
-        versionName '1.2.0'
+        versionCode 4
+        versionName '1.2.1'
     }
     buildFeatures { buildConfig true }
     flavorDimensions += 'portal'
@@ -16,13 +16,13 @@ android {
         customer {
             dimension 'portal'
             resValue 'string', 'app_name', 'Mahim UltraNet'
-            buildConfigField 'String', 'PORTAL_URL', '\"https://mahimultranet-code.github.io/mahim-ultranet-portal/index.html\"'
+            buildConfigField 'String', 'PORTAL_URL', '"https://mahimultranet-code.github.io/mahim-ultranet-portal/portal-app.html"'
         }
         admin {
             dimension 'portal'
             applicationIdSuffix '.admin'
             resValue 'string', 'app_name', 'Mahim UltraNet Admin'
-            buildConfigField 'String', 'PORTAL_URL', '\"https://mahimultranet-code.github.io/mahim-ultranet-portal/admin-portal.html\"'
+            buildConfigField 'String', 'PORTAL_URL', '"https://mahimultranet-code.github.io/mahim-ultranet-portal/admin-portal.html"'
         }
     }
 }
