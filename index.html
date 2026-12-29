@@ -177,7 +177,15 @@ async function refreshHome(){try{const [w,o]=await Promise.all([api("/wallet"),a
 function validHotspotReturnUrl(){try{const u=new URL(hotspotReturnUrl);const h=u.hostname;const privateIp=/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.)/.test(h);return u.protocol==="http:"&&(privateIp||h.toLowerCase()==="mahim.net")&&!u.username&&!u.password?u:null}catch{return null}}
 async function startHotspotAutoLogin(packages){if(hotspotAutoLoginStarted||!hotspotReturnUrl)return;const active=(packages||[]).some(x=>x.service_type==="hotspot"&&x.status==="active"&&(!x.expires_at||Date.parse(x.expires_at)>Date.now()));if(!active)return;const returnUrl=validHotspotReturnUrl();if(!returnUrl){toast("Wi-Fi রাউটারের ঠিকানা যাচাই করা যায়নি। Hotspot পেজ থেকে আবার পোর্টাল খুলুন।");return}hotspotAutoLoginStarted=true;try{const d=await api("/hotspot/login-ticket",{method:"POST",body:"{}"});returnUrl.searchParams.set("ultranet_ticket",d.ticket);location.replace(returnUrl.toString())}catch(e){hotspotAutoLoginStarted=false;if(e.message!=="active_hotspot_access_not_found")toast("স্বয়ংক্রিয় Wi-Fi সংযোগ হয়নি: "+e.message)}}
 async function waitForHotspotActivationAndLogin(){const until=Date.now()+240000;while(Date.now()<until){const d=await api("/packages/mine");const active=(d.packages||[]).some(x=>x.service_type==="hotspot"&&x.status==="active"&&(!x.expires_at||Date.parse(x.expires_at)>Date.now()));if(active){await startHotspotAutoLogin(d.packages);return}await new Promise(resolve=>setTimeout(resolve,2500))}toast("রাউটারের অনুমোদন/চালু হওয়া এখনো বাকি। Wi-Fi চালু হলে পোর্টাল থেকে আবার চেষ্টা করুন।")}
-let activePackageItems=[];setInterval(()=>{if(activePackageItems.length)renderActivePackage(activePackageItems)},60000);function renderActivePackage(items){
+let activePackageItems=[];
+async function refreshCustomerPackages(){
+if(document.hidden||$("app").classList.contains("hidden")||!me)return;
+try{const data=await api("/packages/mine");renderActivePackage(data.packages||[])}
+catch(error){if(error.message==="unauthorized"){me=null;showAuth("login")}}
+}
+setInterval(refreshCustomerPackages,60000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshCustomerPackages()});
+function renderActivePackage(items){
 activePackageItems=items;
 const now=Date.now();
 const expiryTime=x=>x.expires_at?Date.parse(x.expires_at):null;
