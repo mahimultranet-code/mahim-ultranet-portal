@@ -12,12 +12,14 @@ import android.net.Uri;
 
 public class MainActivity extends Activity {
     private static final String HOME = BuildConfig.PORTAL_URL;
+    private static final String PORTAL_HOST = "mahimultranet-code.github.io";
     private WebView web;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
         setContentView(web);
+
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, true);
@@ -29,8 +31,18 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if ("mahimultranet-code.github.io".equals(uri.getHost())) return false;
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                String scheme = uri.getScheme();
+                if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) {
+                    return true;
+                }
+                if ("https".equalsIgnoreCase(scheme) && PORTAL_HOST.equalsIgnoreCase(uri.getHost())) {
+                    return false;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (android.content.ActivityNotFoundException ignored) {
+                    // Leave unsupported external links unopened instead of crashing the app.
+                }
                 return true;
             }
         });
